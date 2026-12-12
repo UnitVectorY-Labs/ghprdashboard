@@ -1,0 +1,12 @@
+name: ghprdashboard
+default_branch: main
+config:
+  description: "Real-time visibility into GitHub Pull Requests across repositories."
+  license: MIT
+  language: go
+  release: docker-go
+  release_github: false
+  status: wip
+  justfile: false
+  docs:
+    enabled: true
