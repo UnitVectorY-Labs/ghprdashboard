@@ -53,6 +53,7 @@ func TestDecodePullRequest(t *testing.T) {
 			"head": {"ref": "feat/add", "sha": "abc123"},
 			"base": {"ref": "main"},
 			"labels": [{"name": "enhancement"}, {"name": "  "}, {"name": "go"}],
+			"assignees": [{"login": " alice "}, {"login": "bob"}, {"login": "ALICE"}, {"login": "   "}],
 			"created_at": "2026-01-01T10:00:00Z",
 			"updated_at": "2026-01-01T11:00:00Z"
 		}
@@ -87,6 +88,9 @@ func TestDecodePullRequest(t *testing.T) {
 	}
 	if !reflect.DeepEqual(pr.Labels, []string{"enhancement", "go"}) {
 		t.Fatalf("Labels = %v, want [enhancement go]", pr.Labels)
+	}
+	if !reflect.DeepEqual(pr.Assignees, []string{"alice", "bob"}) {
+		t.Fatalf("Assignees = %v, want [alice bob]", pr.Assignees)
 	}
 	if pr.HTMLURL != "https://github.com/org/repo/pull/17" {
 		t.Fatalf("HTMLURL = %q", pr.HTMLURL)

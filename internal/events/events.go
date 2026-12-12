@@ -51,6 +51,7 @@ type PullRequestEvent struct {
 	BaseRef        string
 	DefaultBranch  string
 	Labels         []string
+	Assignees      []string
 	MergeableState string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
@@ -167,6 +168,9 @@ func Decode(attributes map[string]string, payload []byte) (*Event, error) {
 			Labels []struct {
 				Name string `json:"name"`
 			} `json:"labels"`
+			Assignees []struct {
+				Login string `json:"login"`
+			} `json:"assignees"`
 			CreatedAt time.Time  `json:"created_at"`
 			UpdatedAt time.Time  `json:"updated_at"`
 			ClosedAt  *time.Time `json:"closed_at"`
@@ -248,6 +252,21 @@ func Decode(attributes map[string]string, payload []byte) (*Event, error) {
 			}
 		}
 
+		assignees := make([]string, 0, len(wire.PullRequest.Assignees))
+		seenAssignees := make(map[string]struct{}, len(wire.PullRequest.Assignees))
+		for _, a := range wire.PullRequest.Assignees {
+			login := strings.TrimSpace(a.Login)
+			if login == "" {
+				continue
+			}
+			key := strings.ToLower(login)
+			if _, exists := seenAssignees[key]; exists {
+				continue
+			}
+			seenAssignees[key] = struct{}{}
+			assignees = append(assignees, login)
+		}
+
 		createdAt := wire.PullRequest.CreatedAt
 		updatedAt := wire.PullRequest.UpdatedAt
 		eventTime := updatedAt
@@ -285,6 +304,7 @@ func Decode(attributes map[string]string, payload []byte) (*Event, error) {
 			BaseRef:        wire.PullRequest.Base.Ref,
 			DefaultBranch:  wire.Repository.DefaultBranch,
 			Labels:         labels,
+			Assignees:      assignees,
 			MergeableState: strings.ToLower(strings.TrimSpace(wire.PullRequest.MergeableState)),
 			CreatedAt:      createdAt,
 			UpdatedAt:      updatedAt,

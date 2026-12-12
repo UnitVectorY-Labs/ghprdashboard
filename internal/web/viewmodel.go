@@ -19,6 +19,14 @@ type ViewModel struct {
 	GeneratedAtISO string
 
 	TotalPRs             int
+	RepoCount            int
+	FailingPRs           int
+	PendingPRs           int
+	ReadyPRs             int
+	DraftPRs             int
+	OldestAgeLabel       string
+	Stale30dPRs          int
+	Stale7dPRs           int
 	DependabotPRs        int
 	DependabotGroupCount int
 	TrustedPRs           int
@@ -97,6 +105,8 @@ type PRItem struct {
 	IsPrivate         bool
 	AuthorLogin       string
 	IsBot             bool
+	CoAuthored        bool
+	CoAuthorBot       string
 	HeadRef           string
 	BaseRef           string
 	NonDefaultBase    bool
@@ -106,6 +116,7 @@ type PRItem struct {
 	ReviewLabel       string
 	UpdatedAt         time.Time
 	UpdatedAtISO      string
+	UpdatedAtDate     string
 	UpdatedAtRelative string
 	SearchText        string
 }
@@ -145,15 +156,47 @@ func BuildViewModel(snap *store.Snapshot, cfg *config.Config, version string) Vi
 	depGroups := make(map[string]*depAcc)
 	trustedGroups := make(map[string]*branchAcc)
 	trustedAuthorCounts := make(map[string]int)
+	repos := make(map[string]struct{})
+	var oldestCreated time.Time
 
 	for _, pr := range prs {
-		class := cfg.Classify(pr.AuthorLogin, pr.HeadRef)
+		class, effectiveAuthor, coAuthored := cfg.ClassifyPR(pr.AuthorLogin, pr.HeadRef, pr.Assignees)
 		if class == config.ClassIgnored {
 			continue
 		}
 
-		item := buildPRItem(pr, now)
+		item := buildPRItem(pr, now, effectiveAuthor, coAuthored)
 		vm.TotalPRs++
+		if pr.Repository != "" {
+			repos[strings.ToLower(pr.Repository)] = struct{}{}
+		}
+		switch item.CheckState {
+		case store.CheckStateFailing:
+			vm.FailingPRs++
+		case store.CheckStatePending:
+			vm.PendingPRs++
+		}
+		if item.Draft {
+			vm.DraftPRs++
+		} else if item.CheckState == store.CheckStatePassing || item.CheckState == store.CheckStateNone {
+			vm.ReadyPRs++
+		}
+		created := pr.CreatedAt.UTC()
+		if created.IsZero() {
+			created = pr.UpdatedAt.UTC()
+		}
+		if !created.IsZero() {
+			if oldestCreated.IsZero() || created.Before(oldestCreated) {
+				oldestCreated = created
+			}
+			age := now.Sub(created)
+			if age > 30*24*time.Hour {
+				vm.Stale30dPRs++
+			}
+			if age > 7*24*time.Hour {
+				vm.Stale7dPRs++
+			}
+		}
 
 		switch class {
 		case config.ClassDependabot:
@@ -186,8 +229,8 @@ func BuildViewModel(snap *store.Snapshot, cfg *config.Config, version string) Vi
 
 		case config.ClassTrusted:
 			vm.TrustedPRs++
-			if pr.AuthorLogin != "" {
-				trustedAuthorCounts[pr.AuthorLogin]++
+			if item.AuthorLogin != "" {
+				trustedAuthorCounts[item.AuthorLogin]++
 			}
 			acc, ok := trustedGroups[pr.HeadRef]
 			if !ok {
@@ -201,8 +244,8 @@ func BuildViewModel(snap *store.Snapshot, cfg *config.Config, version string) Vi
 			}
 			acc.group.PRCount++
 			acc.group.PRs = append(acc.group.PRs, item)
-			if pr.AuthorLogin != "" {
-				acc.authors[pr.AuthorLogin] = struct{}{}
+			if item.AuthorLogin != "" {
+				acc.authors[item.AuthorLogin] = struct{}{}
 			}
 			countCheckState(pr.CheckState, &acc.group.PassingCount, &acc.group.FailingCount, &acc.group.PendingCount)
 			if pr.UpdatedAt.After(acc.group.LatestUpdatedAt) {
@@ -213,6 +256,9 @@ func BuildViewModel(snap *store.Snapshot, cfg *config.Config, version string) Vi
 			vm.ThirdPartyPRs = append(vm.ThirdPartyPRs, item)
 		}
 	}
+
+	vm.RepoCount = len(repos)
+	vm.OldestAgeLabel = formatOldestAge(now, oldestCreated)
 
 	// Finalize Dependabot groups and provider facets.
 	providerMap := make(map[string]*ProviderFacet)
@@ -325,7 +371,7 @@ func BuildViewModel(snap *store.Snapshot, cfg *config.Config, version string) Vi
 	return vm
 }
 
-func buildPRItem(pr store.PullRequest, now time.Time) PRItem {
+func buildPRItem(pr store.PullRequest, now time.Time, effectiveAuthor string, coAuthored bool) PRItem {
 	checkState := pr.CheckState
 	if checkState == "" {
 		checkState = store.CheckStateNone
@@ -337,10 +383,24 @@ func buildPRItem(pr store.PullRequest, now time.Time) PRItem {
 
 	updatedAt := pr.UpdatedAt.UTC()
 	updatedISO := ""
+	updatedDate := ""
 	updatedRel := ""
 	if !updatedAt.IsZero() {
 		updatedISO = updatedAt.Format(time.RFC3339Nano)
+		updatedDate = updatedAt.Format("2006-01-02")
 		updatedRel = formatRelativeTime(now, updatedAt)
+	}
+
+	authorLogin := pr.AuthorLogin
+	isBot := isBotAuthor(pr.AuthorLogin, pr.AuthorType)
+	coAuthorBot := ""
+	if coAuthored {
+		authorLogin = effectiveAuthor
+		isBot = false
+		coAuthorBot = pr.AuthorLogin
+		if coAuthorBot == "" {
+			coAuthorBot = "Copilot"
+		}
 	}
 
 	item := PRItem{
@@ -351,8 +411,10 @@ func buildPRItem(pr store.PullRequest, now time.Time) PRItem {
 		HTMLURL:           pr.HTMLURL,
 		Draft:             pr.Draft,
 		IsPrivate:         pr.IsPrivate,
-		AuthorLogin:       pr.AuthorLogin,
-		IsBot:             isBotAuthor(pr.AuthorLogin, pr.AuthorType),
+		AuthorLogin:       authorLogin,
+		IsBot:             isBot,
+		CoAuthored:        coAuthored,
+		CoAuthorBot:       coAuthorBot,
 		HeadRef:           pr.HeadRef,
 		BaseRef:           pr.BaseRef,
 		NonDefaultBase:    pr.BaseRef != "" && pr.DefaultBranch != "" && pr.BaseRef != pr.DefaultBranch,
@@ -362,16 +424,21 @@ func buildPRItem(pr store.PullRequest, now time.Time) PRItem {
 		ReviewLabel:       formatReviewLabel(reviewState, pr.Approvals),
 		UpdatedAt:         updatedAt,
 		UpdatedAtISO:      updatedISO,
+		UpdatedAtDate:     updatedDate,
 		UpdatedAtRelative: updatedRel,
 	}
-	item.SearchText = strings.ToLower(strings.Join([]string{
+	searchParts := []string{
 		item.Repository,
 		fmt.Sprintf("#%d", item.PRNumber),
 		item.Title,
 		item.AuthorLogin,
 		item.HeadRef,
 		item.BaseRef,
-	}, " "))
+	}
+	if item.CoAuthored {
+		searchParts = append(searchParts, item.CoAuthorBot, "coauthor", "copilot")
+	}
+	item.SearchText = strings.ToLower(strings.Join(searchParts, " "))
 	return item
 }
 
@@ -444,6 +511,20 @@ func formatReviewLabel(state store.ReviewState, approvals int) string {
 	default:
 		return "No reviews"
 	}
+}
+
+func formatOldestAge(now, oldest time.Time) string {
+	if oldest.IsZero() {
+		return "—"
+	}
+	d := now.Sub(oldest)
+	if d < time.Hour {
+		return "<1h"
+	}
+	if d < 24*time.Hour {
+		return fmt.Sprintf("%dh", int(d/time.Hour))
+	}
+	return fmt.Sprintf("%dd", int(d/(24*time.Hour)))
 }
 
 func formatRelativeTime(now, t time.Time) string {
@@ -594,6 +675,9 @@ func buildBranchGroupSearchText(g BranchGroup) string {
 	parts = append(parts, g.Authors...)
 	for _, pr := range g.PRs {
 		parts = append(parts, pr.Repository, pr.Title, pr.AuthorLogin)
+		if pr.CoAuthored {
+			parts = append(parts, pr.CoAuthorBot, "coauthor", "copilot")
+		}
 	}
 	return strings.ToLower(strings.Join(parts, " "))
 }

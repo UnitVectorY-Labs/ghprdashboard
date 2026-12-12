@@ -22,6 +22,10 @@ func TestLoadEmptyPathDefaults(t *testing.T) {
 	if !reflect.DeepEqual(cfg.DependabotAuthors, wantDependabot) {
 		t.Fatalf("DependabotAuthors = %v, want %v", cfg.DependabotAuthors, wantDependabot)
 	}
+	wantCoAuthorBots := []string{"Copilot", "copilot-swe-agent[bot]"}
+	if !reflect.DeepEqual(cfg.CoAuthorBots, wantCoAuthorBots) {
+		t.Fatalf("CoAuthorBots = %v, want %v", cfg.CoAuthorBots, wantCoAuthorBots)
+	}
 	if !cfg.IsDependabot("Dependabot[bot]", "main") {
 		t.Fatalf("expected Dependabot[bot] to match default dependabot authors")
 	}
@@ -171,5 +175,158 @@ func TestNilAndUnloadedConfigSafety(t *testing.T) {
 	}
 	if !direct.IsDependabot("dependabot[bot]", "main") {
 		t.Fatalf("direct Config IsDependabot should default to dependabot[bot]")
+	}
+	if !direct.IsCoAuthorBot("copilot", "main") {
+		t.Fatalf("direct Config IsCoAuthorBot should default to Copilot")
+	}
+	if !nilCfg.IsCoAuthorBot("someone", "copilot/fix-tests") {
+		t.Fatalf("nil config IsCoAuthorBot with copilot/ prefix should be true")
+	}
+}
+
+func TestClassifyPRCoAuthorBots(t *testing.T) {
+	t.Setenv(envOrganization, "")
+	t.Setenv(envTrustedContributors, "")
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	content := `
+organization: "ExampleOrg"
+trusted_contributors:
+  - "alice"
+  - "bob"
+ignored_authors:
+  - "ignored-bot"
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("write temp config: %v", err)
+	}
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+
+	tests := []struct {
+		name           string
+		author         string
+		headRef        string
+		assignees      []string
+		wantCategory   string
+		wantEffective  string
+		wantCoAuthored bool
+	}{
+		{
+			name:           "Copilot PR with trusted assignee",
+			author:         "Copilot",
+			headRef:        "fix/something",
+			assignees:      []string{"external-user", "alice"},
+			wantCategory:   ClassTrusted,
+			wantEffective:  "alice",
+			wantCoAuthored: true,
+		},
+		{
+			name:           "copilot-swe-agent[bot] PR with trusted assignee",
+			author:         "copilot-swe-agent[bot]",
+			headRef:        "feature/work",
+			assignees:      []string{"bob"},
+			wantCategory:   ClassTrusted,
+			wantEffective:  "bob",
+			wantCoAuthored: true,
+		},
+		{
+			name:           "Copilot PR without trusted assignee",
+			author:         "Copilot",
+			headRef:        "copilot/fix-bug",
+			assignees:      []string{"stranger"},
+			wantCategory:   ClassThirdParty,
+			wantEffective:  "Copilot",
+			wantCoAuthored: false,
+		},
+		{
+			name:           "copilot headRef with trusted assignee",
+			author:         "some-other-bot",
+			headRef:        "Copilot/add-feature",
+			assignees:      []string{"alice"},
+			wantCategory:   ClassTrusted,
+			wantEffective:  "alice",
+			wantCoAuthored: true,
+		},
+		{
+			name:           "trusted author directly is not co-authored",
+			author:         "alice",
+			headRef:        "copilot/branch",
+			assignees:      []string{"bob"},
+			wantCategory:   ClassTrusted,
+			wantEffective:  "alice",
+			wantCoAuthored: false,
+		},
+		{
+			name:           "ignored takes precedence over co-author",
+			author:         "ignored-bot",
+			headRef:        "copilot/branch",
+			assignees:      []string{"alice"},
+			wantCategory:   ClassIgnored,
+			wantEffective:  "ignored-bot",
+			wantCoAuthored: false,
+		},
+		{
+			name:           "dependabot takes precedence over co-author",
+			author:         "dependabot[bot]",
+			headRef:        "dependabot/go/mod",
+			assignees:      []string{"alice"},
+			wantCategory:   ClassDependabot,
+			wantEffective:  "dependabot[bot]",
+			wantCoAuthored: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cat, eff, co := cfg.ClassifyPR(tc.author, tc.headRef, tc.assignees)
+			if cat != tc.wantCategory || eff != tc.wantEffective || co != tc.wantCoAuthored {
+				t.Fatalf("ClassifyPR(%q, %q, %v) = (%q, %q, %v), want (%q, %q, %v)",
+					tc.author, tc.headRef, tc.assignees, cat, eff, co,
+					tc.wantCategory, tc.wantEffective, tc.wantCoAuthored)
+			}
+		})
+	}
+}
+
+func TestCustomCoAuthorBotsConfig(t *testing.T) {
+	t.Setenv(envOrganization, "")
+	t.Setenv(envTrustedContributors, "")
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	content := `
+organization: "ExampleOrg"
+trusted_contributors:
+  - "alice"
+co_author_bots:
+  - "  custom-ai-agent[bot]  "
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("write temp config: %v", err)
+	}
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+
+	if !reflect.DeepEqual(cfg.CoAuthorBots, []string{"custom-ai-agent[bot]"}) {
+		t.Fatalf("CoAuthorBots = %v, want [custom-ai-agent[bot]]", cfg.CoAuthorBots)
+	}
+
+	cat, eff, co := cfg.ClassifyPR("Custom-AI-Agent[bot]", "feature/x", []string{"alice"})
+	if cat != ClassTrusted || eff != "alice" || !co {
+		t.Fatalf("ClassifyPR custom bot = (%q, %q, %v), want (trusted, alice, true)", cat, eff, co)
+	}
+
+	// Default Copilot login is no longer matched when custom co_author_bots is configured (without copilot/ headRef).
+	cat, eff, co = cfg.ClassifyPR("Copilot", "feature/x", []string{"alice"})
+	if cat != ClassThirdParty || eff != "Copilot" || co {
+		t.Fatalf("ClassifyPR default bot with custom list = (%q, %q, %v), want (third_party, Copilot, false)", cat, eff, co)
 	}
 }

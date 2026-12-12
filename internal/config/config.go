@@ -16,6 +16,8 @@ const (
 	defaultDependabotAuthor = "dependabot[bot]"
 )
 
+var defaultCoAuthorBots = []string{"Copilot", "copilot-swe-agent[bot]"}
+
 // Classification constants returned by Config.Classify.
 const (
 	ClassIgnored    = "ignored"
@@ -30,10 +32,12 @@ type Config struct {
 	TrustedContributors []string `yaml:"trusted_contributors"`
 	DependabotAuthors   []string `yaml:"dependabot_authors"`
 	IgnoredAuthors      []string `yaml:"ignored_authors"`
+	CoAuthorBots        []string `yaml:"co_author_bots"`
 
-	trustedSet    map[string]struct{}
-	dependabotSet map[string]struct{}
-	ignoredSet    map[string]struct{}
+	trustedSet     map[string]struct{}
+	dependabotSet  map[string]struct{}
+	ignoredSet     map[string]struct{}
+	coAuthorBotSet map[string]struct{}
 }
 
 // Load reads optional YAML configuration from path, applies environment overrides,
@@ -75,14 +79,19 @@ func (c *Config) normalize() {
 	c.TrustedContributors = cleanList(c.TrustedContributors)
 	c.DependabotAuthors = cleanList(c.DependabotAuthors)
 	c.IgnoredAuthors = cleanList(c.IgnoredAuthors)
+	c.CoAuthorBots = cleanList(c.CoAuthorBots)
 
 	if len(c.DependabotAuthors) == 0 {
 		c.DependabotAuthors = []string{defaultDependabotAuthor}
+	}
+	if len(c.CoAuthorBots) == 0 {
+		c.CoAuthorBots = append([]string(nil), defaultCoAuthorBots...)
 	}
 
 	c.trustedSet = buildSet(c.TrustedContributors)
 	c.dependabotSet = buildSet(c.DependabotAuthors)
 	c.ignoredSet = buildSet(c.IgnoredAuthors)
+	c.coAuthorBotSet = buildSet(c.CoAuthorBots)
 }
 
 // IsTrusted reports whether login matches a configured trusted contributor.
@@ -140,6 +149,29 @@ func (c *Config) IsIgnored(login string) bool {
 	return containsFold(c.IgnoredAuthors, key)
 }
 
+// IsCoAuthorBot reports whether the PR author matches a configured co-author bot
+// or the head branch uses the copilot/ prefix.
+func (c *Config) IsCoAuthorBot(login, headRef string) bool {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(headRef)), "copilot/") {
+		return true
+	}
+	if c == nil {
+		return false
+	}
+	key := normalizeLogin(login)
+	if key == "" {
+		return false
+	}
+	if c.coAuthorBotSet != nil {
+		_, ok := c.coAuthorBotSet[key]
+		return ok
+	}
+	if len(c.CoAuthorBots) == 0 {
+		return containsFold(defaultCoAuthorBots, key)
+	}
+	return containsFold(c.CoAuthorBots, key)
+}
+
 // Classify categorizes a pull request author and head ref into one of
 // "ignored", "dependabot", "trusted", or "third_party".
 func (c *Config) Classify(login, headRef string) string {
@@ -153,6 +185,28 @@ func (c *Config) Classify(login, headRef string) string {
 		return ClassTrusted
 	}
 	return ClassThirdParty
+}
+
+// ClassifyPR categorizes a pull request and determines its effective author and
+// whether it was co-authored by a bot on behalf of a trusted assignee.
+func (c *Config) ClassifyPR(authorLogin, headRef string, assignees []string) (category string, effectiveAuthor string, coAuthored bool) {
+	if c.IsIgnored(authorLogin) {
+		return ClassIgnored, authorLogin, false
+	}
+	if c.IsDependabot(authorLogin, headRef) {
+		return ClassDependabot, authorLogin, false
+	}
+	if c.IsTrusted(authorLogin) {
+		return ClassTrusted, authorLogin, false
+	}
+	if c.IsCoAuthorBot(authorLogin, headRef) {
+		for _, assignee := range assignees {
+			if c.IsTrusted(assignee) {
+				return ClassTrusted, strings.TrimSpace(assignee), true
+			}
+		}
+	}
+	return ClassThirdParty, authorLogin, false
 }
 
 func splitCSV(raw string) []string {

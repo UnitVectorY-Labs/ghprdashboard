@@ -50,17 +50,20 @@
     return `${days}d ago`;
   }
 
-  function tickClocks() {
+  function tickClocks(root = document) {
+    if (!root) return;
     const now = Date.now();
-    document.querySelectorAll("time[data-clock]").forEach((el) => {
+    root.querySelectorAll("time[data-clock]").forEach((el) => {
       const ts = Date.parse(el.dateTime);
       if (!Number.isFinite(ts)) return;
       el.textContent = formatRelative(now - ts);
     });
   }
 
-  function applyActiveTab() {
-    const dashboard = document.getElementById("dashboard");
+  function applyActiveTab(root = document) {
+    if (!root) return;
+    const dashboard =
+      root.id === "dashboard" ? root : root.querySelector("#dashboard");
     if (!dashboard) return;
     const tabs = dashboard.querySelectorAll('[role="tablist"] [role="tab"]');
     tabs.forEach((tab) => {
@@ -69,21 +72,23 @@
       tab.tabIndex = active ? 0 : -1;
       const panelId = tab.getAttribute("aria-controls");
       if (panelId) {
-        const panel = document.getElementById(panelId);
+        const panel = dashboard.querySelector(`[id="${panelId}"]`);
         if (panel) panel.hidden = !active;
       }
     });
   }
 
-  function restoreOpenGroups() {
-    document.querySelectorAll("details[data-group-key]").forEach((details) => {
+  function restoreOpenGroups(root = document) {
+    if (!root) return;
+    root.querySelectorAll("details[data-group-key]").forEach((details) => {
       const key = details.dataset.groupKey;
       details.open = Boolean(key && state.openGroups.has(key));
     });
   }
 
-  function syncControlUI() {
-    const depBar = document.querySelector('[data-filter-bar="provider"]');
+  function syncControlUI(root = document) {
+    if (!root) return;
+    const depBar = root.querySelector('[data-filter-bar="provider"]');
     if (depBar) {
       const hasMatch = [...depBar.querySelectorAll("[data-filter-value]")].some(
         (btn) => btn.dataset.filterValue === state.filters.dependabot.provider,
@@ -97,7 +102,7 @@
       });
     }
 
-    const authorBar = document.querySelector('[data-filter-bar="author"]');
+    const authorBar = root.querySelector('[data-filter-bar="author"]');
     if (authorBar) {
       const hasMatch = [...authorBar.querySelectorAll("[data-filter-value]")].some(
         (btn) => btn.dataset.filterValue === state.filters.trusted.author,
@@ -114,7 +119,7 @@
     }
 
     ["dependabot", "trusted", "third-party"].forEach((panel) => {
-      const statusBar = document.querySelector(`[data-status-bar="${panel}"]`);
+      const statusBar = root.querySelector(`[data-status-bar="${panel}"]`);
       if (statusBar) {
         statusBar.querySelectorAll("[data-status-value]").forEach((btn) => {
           btn.setAttribute(
@@ -123,7 +128,7 @@
           );
         });
       }
-      const searchInput = document.querySelector(`[data-search="${panel}"]`);
+      const searchInput = root.querySelector(`[data-search="${panel}"]`);
       if (searchInput && searchInput.value !== state.filters[panel].query) {
         searchInput.value = state.filters[panel].query;
       }
@@ -138,10 +143,11 @@
     return true;
   }
 
-  function filterDependabot() {
-    const list = document.querySelector('[data-group-list="dependabot"]');
-    const countEl = document.querySelector('[data-visible-count="dependabot"]');
-    const emptyEl = document.querySelector('[data-filter-empty="dependabot"]');
+  function filterDependabot(root = document) {
+    if (!root) return;
+    const list = root.querySelector('[data-group-list="dependabot"]');
+    const countEl = root.querySelector('[data-visible-count="dependabot"]');
+    const emptyEl = root.querySelector('[data-filter-empty="dependabot"]');
     if (!list) return;
 
     const { provider, status, query } = state.filters.dependabot;
@@ -173,10 +179,11 @@
     }
   }
 
-  function filterTrusted() {
-    const list = document.querySelector('[data-group-list="trusted"]');
-    const countEl = document.querySelector('[data-visible-count="trusted"]');
-    const emptyEl = document.querySelector('[data-filter-empty="trusted"]');
+  function filterTrusted(root = document) {
+    if (!root) return;
+    const list = root.querySelector('[data-group-list="trusted"]');
+    const countEl = root.querySelector('[data-visible-count="trusted"]');
+    const emptyEl = root.querySelector('[data-filter-empty="trusted"]');
     if (!list) return;
 
     const { author, status, query } = state.filters.trusted;
@@ -210,11 +217,12 @@
     }
   }
 
-  function filterThirdParty() {
-    const tbody = document.querySelector('[data-pr-table="third-party"]');
-    const panel = document.querySelector("[data-third-party-panel]");
-    const countEl = document.querySelector('[data-visible-count="third-party"]');
-    const emptyEl = document.querySelector('[data-filter-empty="third-party"]');
+  function filterThirdParty(root = document) {
+    if (!root) return;
+    const tbody = root.querySelector('[data-pr-table="third-party"]');
+    const panel = root.querySelector("[data-third-party-panel]");
+    const countEl = root.querySelector('[data-visible-count="third-party"]');
+    const emptyEl = root.querySelector('[data-filter-empty="third-party"]');
     if (!tbody) return;
 
     const { status, query } = state.filters["third-party"];
@@ -239,14 +247,17 @@
     }
   }
 
-  function applyAllFilters() {
-    syncControlUI();
-    filterDependabot();
-    filterTrusted();
-    filterThirdParty();
+  function applyAllFilters(root = document) {
+    syncControlUI(root);
+    filterDependabot(root);
+    filterTrusted(root);
+    filterThirdParty(root);
   }
 
   function swapDashboard(html) {
+    const target = document.getElementById("dashboard");
+    if (!target) return;
+
     const activeEl = document.activeElement;
     let restoreFocus = null;
     if (activeEl && activeEl.dataset && activeEl.dataset.search) {
@@ -257,31 +268,20 @@
       };
     }
 
-    if (window.htmx && typeof window.htmx.swap === "function") {
-      window.htmx.swap("#dashboard", html, { swapStyle: "outerHTML", settleDelay: 0 });
-    } else {
-      const target = document.getElementById("dashboard");
-      if (target) {
-        const template = document.createElement("template");
-        template.innerHTML = html.trim();
-        if (template.content.firstElementChild) {
-          target.replaceWith(template.content.firstElementChild);
-        }
-      }
-    }
+    const tpl = document.createElement("template");
+    tpl.innerHTML = html.trim();
+    const next = tpl.content.firstElementChild;
+    if (!next) return;
 
-    const updated = document.getElementById("dashboard");
-    if (window.uvyEnhance && updated) {
-      window.uvyEnhance(updated);
-    }
+    applyActiveTab(next);
+    restoreOpenGroups(next);
+    applyAllFilters(next);
+    tickClocks(next);
 
-    applyActiveTab();
-    restoreOpenGroups();
-    applyAllFilters();
-    tickClocks();
+    target.replaceWith(next);
 
     if (restoreFocus) {
-      const input = document.querySelector(`[data-search="${restoreFocus.panel}"]`);
+      const input = next.querySelector(`[data-search="${restoreFocus.panel}"]`);
       if (input) {
         input.focus({ preventScroll: true });
         if (typeof restoreFocus.start === "number" && typeof restoreFocus.end === "number") {
@@ -424,14 +424,34 @@
     true,
   );
 
-  window.addEventListener("hashchange", () => {
-    state.activeTab = initialTab();
-    applyActiveTab();
+  document.addEventListener("focusin", (event) => {
+    const tab = event.target.closest('[role="tablist"] [role="tab"]');
+    if (
+      tab &&
+      tab.getAttribute("aria-selected") === "true" &&
+      tab.dataset.tab &&
+      VALID_TABS.has(tab.dataset.tab) &&
+      state.activeTab !== tab.dataset.tab
+    ) {
+      state.activeTab = tab.dataset.tab;
+      if (window.location.hash !== `#${state.activeTab}`) {
+        history.replaceState(null, "", `#${state.activeTab}`);
+      }
+    }
   });
 
-  applyActiveTab();
-  applyAllFilters();
-  tickClocks();
-  setInterval(tickClocks, 15000);
+  window.addEventListener("hashchange", () => {
+    state.activeTab = initialTab();
+    applyActiveTab(document);
+  });
+
+  document.addEventListener("DOMContentLoaded", () => {
+    applyActiveTab(document);
+  });
+
+  applyActiveTab(document);
+  applyAllFilters(document);
+  tickClocks(document);
+  setInterval(() => tickClocks(document), 15000);
   connect();
 })();

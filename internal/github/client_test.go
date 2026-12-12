@@ -379,6 +379,7 @@ func TestBackfillOrganization(t *testing.T) {
 					"head":            map[string]any{"ref": "feat/private", "sha": "sha-priv-12"},
 					"base":            map[string]any{"ref": "main"},
 					"labels":          []map[string]any{{"name": "backend"}, {"name": " "}},
+					"assignees":       []map[string]any{{"login": " alice "}, {"login": "bob"}, {"login": "ALICE"}, {"login": " "}},
 					"created_at":      t1.Format(time.RFC3339),
 					"updated_at":      t2.Format(time.RFC3339),
 				},
@@ -561,6 +562,9 @@ func TestBackfillOrganization(t *testing.T) {
 	}
 	if len(pr12.Labels) != 1 || pr12.Labels[0] != "backend" {
 		t.Fatalf("unexpected labels: %v", pr12.Labels)
+	}
+	if len(pr12.Assignees) != 2 || pr12.Assignees[0] != "alice" || pr12.Assignees[1] != "bob" {
+		t.Fatalf("unexpected assignees: %v", pr12.Assignees)
 	}
 
 	// Verify check runs + commit statuses.

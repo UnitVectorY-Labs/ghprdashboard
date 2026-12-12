@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS pull_requests (
 	base_ref text NOT NULL,
 	default_branch text NOT NULL DEFAULT '',
 	labels jsonb NOT NULL DEFAULT '[]'::jsonb,
+	assignees jsonb NOT NULL DEFAULT '[]'::jsonb,
 	mergeable_state text NOT NULL DEFAULT '',
 	created_at timestamptz NOT NULL,
 	updated_at timestamptz NOT NULL,
@@ -95,6 +96,7 @@ CREATE TABLE IF NOT EXISTS pull_requests (
 	event_time timestamptz NOT NULL,
 	PRIMARY KEY (repository, pr_number)
 );
+ALTER TABLE pull_requests ADD COLUMN IF NOT EXISTS assignees jsonb NOT NULL DEFAULT '[]'::jsonb;
 CREATE INDEX IF NOT EXISTS idx_pull_requests_open_updated
 	ON pull_requests (updated_at DESC) WHERE state = 'open';
 CREATE INDEX IF NOT EXISTS idx_pull_requests_open_repo_sha
@@ -169,6 +171,14 @@ func (s *Store) Apply(ctx context.Context, ev *events.Event) (bool, error) {
 		if err != nil {
 			return false, err
 		}
+		assignees := pr.Assignees
+		if assignees == nil {
+			assignees = []string{}
+		}
+		assigneesJSON, err := json.Marshal(assignees)
+		if err != nil {
+			return false, err
+		}
 		authorType := pr.AuthorType
 		if authorType == "" {
 			authorType = "User"
@@ -191,11 +201,11 @@ func (s *Store) Apply(ctx context.Context, ev *events.Event) (bool, error) {
 INSERT INTO pull_requests (
 	repository, pr_number, title, html_url, state, draft, is_private,
 	author_login, author_type, head_ref, head_sha, base_ref, default_branch,
-	labels, mergeable_state, created_at, updated_at, closed_at, merged_at, event_time
+	labels, assignees, mergeable_state, created_at, updated_at, closed_at, merged_at, event_time
 ) VALUES (
 	$1, $2, $3, $4, $5, $6, $7,
 	$8, $9, $10, $11, $12, $13,
-	$14, $15, $16, $17, $18, $19, $20
+	$14, $15, $16, $17, $18, $19, $20, $21
 )
 ON CONFLICT (repository, pr_number) DO UPDATE SET
 	title = EXCLUDED.title,
@@ -213,6 +223,7 @@ ON CONFLICT (repository, pr_number) DO UPDATE SET
 		ELSE pull_requests.default_branch
 	END,
 	labels = EXCLUDED.labels,
+	assignees = EXCLUDED.assignees,
 	mergeable_state = CASE
 		WHEN EXCLUDED.mergeable_state <> '' THEN EXCLUDED.mergeable_state
 		ELSE pull_requests.mergeable_state
@@ -223,11 +234,11 @@ ON CONFLICT (repository, pr_number) DO UPDATE SET
 	merged_at = EXCLUDED.merged_at,
 	event_time = EXCLUDED.event_time
 WHERE pull_requests.event_time < EXCLUDED.event_time
-	OR (pull_requests.event_time = EXCLUDED.event_time AND (pull_requests.state = 'open' OR EXCLUDED.state <> 'open' OR $21))
+	OR (pull_requests.event_time = EXCLUDED.event_time AND (pull_requests.state = 'open' OR EXCLUDED.state <> 'open' OR $22))
 `,
 			pr.Repository, pr.PRNumber, pr.Title, pr.HTMLURL, pr.State, pr.Draft, pr.IsPrivate,
 			pr.AuthorLogin, authorType, pr.HeadRef, pr.HeadSHA, pr.BaseRef, pr.DefaultBranch,
-			labelsJSON, pr.MergeableState, createdAt, updatedAt, pr.ClosedAt, pr.MergedAt, eventTime,
+			labelsJSON, assigneesJSON, pr.MergeableState, createdAt, updatedAt, pr.ClosedAt, pr.MergedAt, eventTime,
 			reopened,
 		)
 		if err != nil {
@@ -364,6 +375,14 @@ func (s *Store) UpsertBackfill(ctx context.Context, repos []string, prs []Backfi
 		if err != nil {
 			return res, err
 		}
+		assignees := pr.Assignees
+		if assignees == nil {
+			assignees = []string{}
+		}
+		assigneesJSON, err := json.Marshal(assignees)
+		if err != nil {
+			return res, err
+		}
 		authorType := pr.AuthorType
 		if authorType == "" {
 			authorType = "User"
@@ -381,11 +400,11 @@ func (s *Store) UpsertBackfill(ctx context.Context, repos []string, prs []Backfi
 INSERT INTO pull_requests (
 	repository, pr_number, title, html_url, state, draft, is_private,
 	author_login, author_type, head_ref, head_sha, base_ref, default_branch,
-	labels, mergeable_state, created_at, updated_at, closed_at, merged_at, event_time
+	labels, assignees, mergeable_state, created_at, updated_at, closed_at, merged_at, event_time
 ) VALUES (
 	$1, $2, $3, $4, 'open', $5, $6,
 	$7, $8, $9, $10, $11, $12,
-	$13, $14, $15, $16, NULL, NULL, $17
+	$13, $14, $15, $16, $17, NULL, NULL, $18
 )
 ON CONFLICT (repository, pr_number) DO UPDATE SET
 	title = EXCLUDED.title,
@@ -400,6 +419,7 @@ ON CONFLICT (repository, pr_number) DO UPDATE SET
 	base_ref = EXCLUDED.base_ref,
 	default_branch = EXCLUDED.default_branch,
 	labels = EXCLUDED.labels,
+	assignees = EXCLUDED.assignees,
 	mergeable_state = EXCLUDED.mergeable_state,
 	created_at = EXCLUDED.created_at,
 	updated_at = EXCLUDED.updated_at,
@@ -409,7 +429,7 @@ ON CONFLICT (repository, pr_number) DO UPDATE SET
 `,
 			pr.Repository, pr.PRNumber, pr.Title, pr.HTMLURL, pr.Draft, pr.IsPrivate,
 			pr.AuthorLogin, authorType, pr.HeadRef, pr.HeadSHA, pr.BaseRef, pr.DefaultBranch,
-			labelsJSON, pr.MergeableState, createdAt, updatedAt, now,
+			labelsJSON, assigneesJSON, pr.MergeableState, createdAt, updatedAt, now,
 		)
 		if err != nil {
 			return res, err
@@ -534,7 +554,7 @@ func (s *Store) Snapshot(ctx context.Context) (*Snapshot, error) {
 	prRows, err := tx.Query(ctx, `
 SELECT repository, pr_number, title, html_url, state, draft, is_private,
 	author_login, author_type, head_ref, head_sha, base_ref, default_branch,
-	labels, mergeable_state, created_at, updated_at
+	labels, assignees, mergeable_state, created_at, updated_at
 FROM pull_requests
 WHERE state = 'open'
 ORDER BY updated_at DESC, repository ASC, pr_number ASC
@@ -545,10 +565,11 @@ ORDER BY updated_at DESC, repository ASC, pr_number ASC
 	for prRows.Next() {
 		var pr PullRequest
 		var labelsRaw []byte
+		var assigneesRaw []byte
 		if err := prRows.Scan(
 			&pr.Repository, &pr.PRNumber, &pr.Title, &pr.HTMLURL, &pr.State, &pr.Draft, &pr.IsPrivate,
 			&pr.AuthorLogin, &pr.AuthorType, &pr.HeadRef, &pr.HeadSHA, &pr.BaseRef, &pr.DefaultBranch,
-			&labelsRaw, &pr.MergeableState, &pr.CreatedAt, &pr.UpdatedAt,
+			&labelsRaw, &assigneesRaw, &pr.MergeableState, &pr.CreatedAt, &pr.UpdatedAt,
 		); err != nil {
 			prRows.Close()
 			return nil, err
@@ -561,6 +582,15 @@ ORDER BY updated_at DESC, repository ASC, pr_number ASC
 		}
 		if pr.Labels == nil {
 			pr.Labels = []string{}
+		}
+		if len(assigneesRaw) > 0 {
+			if err := json.Unmarshal(assigneesRaw, &pr.Assignees); err != nil {
+				prRows.Close()
+				return nil, errors.New("invalid stored pull request assignees")
+			}
+		}
+		if pr.Assignees == nil {
+			pr.Assignees = []string{}
 		}
 		out.PullRequests = append(out.PullRequests, pr)
 	}

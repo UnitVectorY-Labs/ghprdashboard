@@ -211,8 +211,12 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			return send("unavailable", []byte(`{}`))
 		}
 		payload, err := json.Marshal(struct {
-			HTML string `json:"html"`
-		}{HTML: buf.String()})
+			HTML      string `json:"html"`
+			UpdatedAt string `json:"updatedAt"`
+		}{
+			HTML:      buf.String(),
+			UpdatedAt: vm.GeneratedAtISO,
+		})
 		if err != nil {
 			return false
 		}

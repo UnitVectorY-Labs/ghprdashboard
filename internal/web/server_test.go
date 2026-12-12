@@ -440,10 +440,14 @@ func TestEventStreamInitialAndBroadcastUpdate(t *testing.T) {
 		}
 		_, _ = reader.ReadString('\n') // blank separator line
 		var payload struct {
-			HTML string `json:"html"`
+			HTML      string `json:"html"`
+			UpdatedAt string `json:"updatedAt"`
 		}
 		if err := json.Unmarshal([]byte(strings.TrimPrefix(dataLine, "data: ")), &payload); err != nil {
 			t.Fatalf("unmarshal sse payload: %v", err)
+		}
+		if payload.UpdatedAt == "" {
+			t.Fatalf("SSE payload missing updatedAt")
 		}
 		return payload.HTML
 	}
@@ -538,5 +542,274 @@ func TestStaticAssetsAndSafeGitHubURL(t *testing.T) {
 	safe := "https://github.com/UnitVectorY-Labs/ghprdashboard/pull/42"
 	if got := SafeGitHubURL(safe); got != safe {
 		t.Errorf("SafeGitHubURL(%q) = %q, want %q", safe, got, safe)
+	}
+}
+
+func TestCopilotCoAuthoredAndOperationalStats(t *testing.T) {
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	snap := &store.Snapshot{
+		GeneratedAt: now,
+		PullRequests: []store.PullRequest{
+			// Copilot co-authored PR assigned to trusted contributor alice (45 days old, passing -> ready)
+			{
+				Repository:    "example-org/repo-alpha",
+				PRNumber:      101,
+				Title:         "Implement caching layer",
+				HTMLURL:       "https://github.com/example-org/repo-alpha/pull/101",
+				AuthorLogin:   "Copilot",
+				AuthorType:    "Bot",
+				Assignees:     []string{"alice"},
+				HeadRef:       "copilot/add-caching",
+				BaseRef:       "main",
+				DefaultBranch: "main",
+				CheckState:    store.CheckStatePassing,
+				ChecksPassing: 2,
+				CreatedAt:     now.Add(-45 * 24 * time.Hour),
+				UpdatedAt:     now.Add(-2 * time.Hour),
+			},
+			// Draft PR with passing checks (10 days old -> counts as draft, NOT ready)
+			{
+				Repository:    "example-org/repo-alpha",
+				PRNumber:      102,
+				Title:         "WIP refactor",
+				HTMLURL:       "https://github.com/example-org/repo-alpha/pull/102",
+				Draft:         true,
+				AuthorLogin:   "bob",
+				HeadRef:       "wip/refactor",
+				BaseRef:       "main",
+				DefaultBranch: "main",
+				CheckState:    store.CheckStatePassing,
+				ChecksPassing: 1,
+				CreatedAt:     now.Add(-10 * 24 * time.Hour),
+				UpdatedAt:     now.Add(-1 * time.Hour),
+			},
+			// Failing Dependabot PR (2 hours old)
+			{
+				Repository:    "example-org/repo-beta",
+				PRNumber:      103,
+				Title:         "Bump actions/checkout from 4.1.0 to 4.2.0",
+				HTMLURL:       "https://github.com/example-org/repo-beta/pull/103",
+				AuthorLogin:   "dependabot[bot]",
+				AuthorType:    "Bot",
+				HeadRef:       "dependabot/github_actions/actions/checkout-4.2.0",
+				BaseRef:       "main",
+				DefaultBranch: "main",
+				CheckState:    store.CheckStateFailing,
+				ChecksFailing: 1,
+				CreatedAt:     now.Add(-2 * time.Hour),
+				UpdatedAt:     now.Add(-30 * time.Minute),
+			},
+			// Pending 3rd-party PR (30 minutes old)
+			{
+				Repository:    "example-org/repo-gamma",
+				PRNumber:      104,
+				Title:         "External doc fix",
+				HTMLURL:       "https://github.com/example-org/repo-gamma/pull/104",
+				AuthorLogin:   "outside-contrib",
+				HeadRef:       "docs/fix-readme",
+				BaseRef:       "main",
+				DefaultBranch: "main",
+				CheckState:    store.CheckStatePending,
+				ChecksPending: 1,
+				CreatedAt:     now.Add(-30 * time.Minute),
+				UpdatedAt:     now.Add(-10 * time.Minute),
+			},
+			// Non-draft PR with no checks -> counts as ready
+			{
+				Repository:    "example-org/repo-gamma",
+				PRNumber:      105,
+				Title:         "Small typo fix",
+				HTMLURL:       "https://github.com/example-org/repo-gamma/pull/105",
+				AuthorLogin:   "alice",
+				HeadRef:       "chore/typo",
+				BaseRef:       "main",
+				DefaultBranch: "main",
+				CheckState:    store.CheckStateNone,
+				CreatedAt:     now.Add(-1 * time.Hour),
+				UpdatedAt:     now.Add(-5 * time.Minute),
+			},
+		},
+	}
+
+	vm := BuildViewModel(snap, testConfig(), "v2")
+
+	// Verify Copilot PR is classified as Trusted under alice with CoAuthored=true
+	if vm.TrustedPRs != 3 {
+		t.Fatalf("TrustedPRs = %d, want 3", vm.TrustedPRs)
+	}
+	if vm.ThirdPartyCount != 1 {
+		t.Fatalf("ThirdPartyCount = %d, want 1", vm.ThirdPartyCount)
+	}
+	var foundCopilot bool
+	for _, g := range vm.TrustedGroups {
+		if g.HeadRef == "copilot/add-caching" {
+			if len(g.Authors) != 1 || g.Authors[0] != "alice" {
+				t.Fatalf("copilot group Authors = %v, want [alice]", g.Authors)
+			}
+			if !strings.Contains(g.SearchText, "copilot") || !strings.Contains(g.SearchText, "coauthor") {
+				t.Fatalf("copilot group SearchText missing coauthor/copilot: %q", g.SearchText)
+			}
+			pr := g.PRs[0]
+			if !pr.CoAuthored || pr.CoAuthorBot != "Copilot" || pr.AuthorLogin != "alice" || pr.IsBot {
+				t.Fatalf("unexpected copilot PRItem: %+v", pr)
+			}
+			foundCopilot = true
+		}
+	}
+	if !foundCopilot {
+		t.Fatal("Copilot co-authored PR not found in TrustedGroups")
+	}
+
+	// Verify operational stats
+	if vm.TotalPRs != 5 {
+		t.Errorf("TotalPRs = %d, want 5", vm.TotalPRs)
+	}
+	if vm.RepoCount != 3 {
+		t.Errorf("RepoCount = %d, want 3", vm.RepoCount)
+	}
+	if vm.FailingPRs != 1 {
+		t.Errorf("FailingPRs = %d, want 1", vm.FailingPRs)
+	}
+	if vm.PendingPRs != 1 {
+		t.Errorf("PendingPRs = %d, want 1", vm.PendingPRs)
+	}
+	if vm.ReadyPRs != 2 {
+		t.Errorf("ReadyPRs = %d, want 2", vm.ReadyPRs)
+	}
+	if vm.DraftPRs != 1 {
+		t.Errorf("DraftPRs = %d, want 1", vm.DraftPRs)
+	}
+	if vm.OldestAgeLabel != "45d" {
+		t.Errorf("OldestAgeLabel = %q, want 45d", vm.OldestAgeLabel)
+	}
+	if vm.Stale30dPRs != 1 {
+		t.Errorf("Stale30dPRs = %d, want 1", vm.Stale30dPRs)
+	}
+	if vm.Stale7dPRs != 2 {
+		t.Errorf("Stale7dPRs = %d, want 2", vm.Stale7dPRs)
+	}
+
+	// Empty snapshot should report em-dash for OldestAgeLabel
+	emptyVM := BuildViewModel(&store.Snapshot{GeneratedAt: now}, testConfig(), "v2")
+	if emptyVM.OldestAgeLabel != "—" {
+		t.Errorf("empty OldestAgeLabel = %q, want —", emptyVM.OldestAgeLabel)
+	}
+
+	// Render and verify HTML contains operational stats, Copilot badge, and branch copy buttons
+	srv, err := NewServer(&fakeSource{snapshot: snap}, testConfig(), "v2", testLogger())
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/dashboard", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /dashboard status = %d", rec.Code)
+	}
+	body := rec.Body.String()
+
+	for _, want := range []string{
+		"Open PRs",
+		"3 repos",
+		`class="stat-danger"`,
+		"Failing checks",
+		"1 pending",
+		"Ready to merge",
+		"1 draft",
+		"PR age",
+		"45d",
+		"1 &gt;30d",
+		`class="uvy-badge coauthor-badge"`,
+		">Copilot</span>",
+		// Group header Copy branch buttons
+		`data-copy-text="dependabot/github_actions/actions/checkout-4.2.0"`,
+		`data-copy-text="copilot/add-caching"`,
+		// Row-level branch copy buttons across all 3 tabs
+		`class="uvy-copy branch-copy-btn"`,
+		`aria-label="Copy source branch dependabot/github_actions/actions/checkout-4.2.0"`,
+		`aria-label="Copy source branch copilot/add-caching"`,
+		`aria-label="Copy source branch docs/fix-readme"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("rendered dashboard missing %q", want)
+		}
+	}
+
+	// Verify no inline styles or volatile data-generated attribute
+	for _, forbidden := range []string{
+		`data-generated=`,
+		`style="`,
+		`<script`,
+	} {
+		if strings.Contains(body, forbidden) {
+			t.Errorf("rendered dashboard contains forbidden %q", forbidden)
+		}
+	}
+}
+
+func TestDashboardHTMLDeterministicAcrossResyncs(t *testing.T) {
+	base := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	prs := []store.PullRequest{
+		{
+			Repository:    "example-org/repo-a",
+			PRNumber:      1,
+			Title:         "Bump actions/checkout from 4.1.0 to 4.2.0",
+			HTMLURL:       "https://github.com/example-org/repo-a/pull/1",
+			AuthorLogin:   "dependabot[bot]",
+			HeadRef:       "dependabot/github_actions/actions/checkout-4.2.0",
+			BaseRef:       "main",
+			DefaultBranch: "main",
+			CheckState:    store.CheckStatePassing,
+			CreatedAt:     base.Add(-3 * 24 * time.Hour),
+			UpdatedAt:     base.Add(-5 * time.Minute),
+		},
+		{
+			Repository:    "example-org/repo-b",
+			PRNumber:      2,
+			Title:         "Trusted feature",
+			HTMLURL:       "https://github.com/example-org/repo-b/pull/2",
+			AuthorLogin:   "alice",
+			HeadRef:       "feat/demo",
+			BaseRef:       "main",
+			DefaultBranch: "main",
+			CheckState:    store.CheckStatePassing,
+			CreatedAt:     base.Add(-2 * 24 * time.Hour),
+			UpdatedAt:     base.Add(-2 * time.Minute),
+		},
+	}
+
+	src := &fakeSource{
+		snapshot: &store.Snapshot{
+			GeneratedAt:  base,
+			PullRequests: prs,
+		},
+	}
+	srv, err := NewServer(src, testConfig(), "v1", testLogger())
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	handler := srv.Handler()
+
+	rec1 := httptest.NewRecorder()
+	handler.ServeHTTP(rec1, httptest.NewRequest(http.MethodGet, "/dashboard", nil))
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("first GET /dashboard status = %d", rec1.Code)
+	}
+
+	// Advance GeneratedAt by 2 minutes without changing any PR state.
+	src.mu.Lock()
+	src.snapshot = &store.Snapshot{
+		GeneratedAt:  base.Add(2 * time.Minute),
+		PullRequests: prs,
+	}
+	src.mu.Unlock()
+
+	rec2 := httptest.NewRecorder()
+	handler.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/dashboard", nil))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("second GET /dashboard status = %d", rec2.Code)
+	}
+
+	if rec1.Body.String() != rec2.Body.String() {
+		t.Fatalf("dashboard HTML changed across resyncs with identical PR state")
 	}
 }

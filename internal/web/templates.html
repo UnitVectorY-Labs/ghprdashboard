@@ -139,23 +139,23 @@
 </body>
 </html>{{end}}
 
-{{define "dashboard"}}<div id="dashboard" data-generated="{{.GeneratedAtISO}}">
+{{define "dashboard"}}<div id="dashboard">
   <dl class="uvy-stats" aria-label="Pull request summary">
     <div>
       <dt>Open PRs</dt>
-      <dd>{{.TotalPRs}}</dd>
+      <dd>{{.TotalPRs}}{{if .RepoCount}} <span class="stat-sub">{{.RepoCount}} {{if eq .RepoCount 1}}repo{{else}}repos{{end}}</span>{{end}}</dd>
+    </div>
+    <div{{if gt .FailingPRs 0}} class="stat-danger"{{end}}>
+      <dt>Failing checks</dt>
+      <dd>{{.FailingPRs}} <span class="stat-sub">{{.PendingPRs}} pending</span></dd>
     </div>
     <div>
-      <dt>Dependabot</dt>
-      <dd>{{.DependabotPRs}}{{if .DependabotGroupCount}} <span class="stat-sub">{{.DependabotGroupCount}} {{if eq .DependabotGroupCount 1}}group{{else}}groups{{end}}</span>{{end}}</dd>
+      <dt>Ready to merge</dt>
+      <dd>{{.ReadyPRs}}{{if gt .DraftPRs 0}} <span class="stat-sub">{{.DraftPRs}} draft</span>{{end}}</dd>
     </div>
     <div>
-      <dt>Trusted contributors</dt>
-      <dd>{{.TrustedPRs}}{{if .TrustedGroupCount}} <span class="stat-sub">{{.TrustedGroupCount}} {{if eq .TrustedGroupCount 1}}branch{{else}}branches{{end}}</span>{{end}}</dd>
-    </div>
-    <div{{if gt .ThirdPartyCount 0}} class="stat-accent"{{end}}>
-      <dt>3rd party</dt>
-      <dd>{{.ThirdPartyCount}}</dd>
+      <dt>PR age</dt>
+      <dd>{{.OldestAgeLabel}}{{if gt .Stale30dPRs 0}} <span class="stat-sub">{{.Stale30dPRs}} &gt;30d</span>{{else if gt .Stale7dPRs 0}} <span class="stat-sub">{{.Stale7dPRs}} &gt;7d</span>{{else if gt .TotalPRs 0}} <span class="stat-sub">0 &gt;30d</span>{{end}}</dd>
     </div>
   </dl>
 
@@ -225,6 +225,11 @@
               {{if gt .PendingCount 0}}<span class="uvy-status uvy-status--warn">{{.PendingCount}} pending</span>{{end}}
             </div>
             <div class="group-actions">
+              {{if .CommonHeadRef}}<button type="button" class="uvy-button uvy-button--small uvy-button--quiet uvy-copy" data-copy-text="{{.CommonHeadRef}}" data-copy-status="copy-live" title="Copy branch: {{.CommonHeadRef}}">
+                <svg class="icon icon-small" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-copy"></use></svg>
+                <span data-copy>Copy branch</span>
+                <span data-copied>Copied</span>
+              </button>{{end}}
               <button type="button" class="uvy-button uvy-button--small uvy-copy" data-copy-text="{{.MergeCommand}}" data-copy-status="copy-live" title="{{.MergeCommand}}">
                 <svg class="icon icon-small" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-copy"></use></svg>
                 <span data-copy>Merge cmd</span>
@@ -265,12 +270,18 @@
                     {{if .Draft}}<span class="uvy-badge">Draft</span>{{end}}
                   </td>
                   <td class="cell-branch uvy-mono">
-                    <span class="branch-name" title="{{.HeadRef}}">{{.HeadRef}}</span>
-                    {{if .NonDefaultBase}}<span class="uvy-badge" title="Target branch">→ {{.BaseRef}}</span>{{end}}
+                    <span class="branch-cell">
+                      <code class="branch-name" title="{{.HeadRef}}">{{.HeadRef}}</code>
+                      <button type="button" class="uvy-copy branch-copy-btn" data-copy-text="{{.HeadRef}}" data-copy-status="copy-live" aria-label="Copy source branch {{.HeadRef}}" title="Copy branch name">
+                        <svg class="icon icon-small" data-copy aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-copy"></use></svg>
+                        <svg class="icon icon-small" data-copied aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-check"></use></svg>
+                      </button>
+                      {{if .NonDefaultBase}}<span class="uvy-badge" title="Target branch">→ {{.BaseRef}}</span>{{end}}
+                    </span>
                   </td>
                   <td class="cell-checks"><span class="{{checkStatusClass .CheckState}}">{{.CheckSummary}}</span></td>
                   <td class="cell-review"><span class="{{reviewBadgeClass .ReviewState}}">{{.ReviewLabel}}</span></td>
-                  <td class="cell-updated uvy-mono">{{if .UpdatedAtISO}}<time data-clock="ago" datetime="{{.UpdatedAtISO}}">{{.UpdatedAtRelative}}</time>{{else}}—{{end}}</td>
+                  <td class="cell-updated uvy-mono">{{if .UpdatedAtISO}}<time data-clock="ago" datetime="{{.UpdatedAtISO}}">{{.UpdatedAtDate}}</time>{{else}}—{{end}}</td>
                 </tr>
                 {{end}}
               </tbody>
@@ -341,6 +352,11 @@
               {{if gt .PendingCount 0}}<span class="uvy-status uvy-status--warn">{{.PendingCount}} pending</span>{{end}}
             </div>
             <div class="group-actions">
+              <button type="button" class="uvy-button uvy-button--small uvy-button--quiet uvy-copy" data-copy-text="{{.HeadRef}}" data-copy-status="copy-live" title="Copy branch: {{.HeadRef}}">
+                <svg class="icon icon-small" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-copy"></use></svg>
+                <span data-copy>Copy branch</span>
+                <span data-copied>Copied</span>
+              </button>
               <button type="button" class="uvy-button uvy-button--small uvy-copy" data-copy-text="{{.MergeCommand}}" data-copy-status="copy-live" title="{{.MergeCommand}}">
                 <svg class="icon icon-small" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-copy"></use></svg>
                 <span data-copy>Merge cmd</span>
@@ -362,6 +378,7 @@
                   <th scope="col">Repository</th>
                   <th scope="col">Pull request</th>
                   <th scope="col">Author</th>
+                  <th scope="col">Branch</th>
                   <th scope="col">Checks</th>
                   <th scope="col">Review</th>
                   <th scope="col">Updated</th>
@@ -379,12 +396,26 @@
                   <td class="cell-pr">
                     {{if safeURL .HTMLURL}}<a class="pr-link" href="{{safeURL .HTMLURL}}" target="_blank" rel="noopener noreferrer"><span class="pr-number uvy-mono">#{{.PRNumber}}</span><span class="pr-title">{{.Title}}</span><svg class="icon icon-small icon-muted external-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-external-link"></use></svg></a>{{else}}<span class="pr-link"><span class="pr-number uvy-mono">#{{.PRNumber}}</span><span class="pr-title">{{.Title}}</span></span>{{end}}
                     {{if .Draft}}<span class="uvy-badge">Draft</span>{{end}}
-                    {{if .NonDefaultBase}}<span class="uvy-badge" title="Target branch">→ {{.BaseRef}}</span>{{end}}
                   </td>
-                  <td class="cell-author uvy-mono">@{{.AuthorLogin}}</td>
+                  <td class="cell-author uvy-mono">
+                    <span class="author-cell">
+                      <span>@{{.AuthorLogin}}</span>
+                      {{if .CoAuthored}}<span class="uvy-badge coauthor-badge" title="Co-authored by {{.CoAuthorBot}}">{{.CoAuthorBot}}</span>{{end}}
+                    </span>
+                  </td>
+                  <td class="cell-branch uvy-mono">
+                    <span class="branch-cell">
+                      <code class="branch-name" title="{{.HeadRef}}">{{.HeadRef}}</code>
+                      <button type="button" class="uvy-copy branch-copy-btn" data-copy-text="{{.HeadRef}}" data-copy-status="copy-live" aria-label="Copy source branch {{.HeadRef}}" title="Copy branch name">
+                        <svg class="icon icon-small" data-copy aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-copy"></use></svg>
+                        <svg class="icon icon-small" data-copied aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-check"></use></svg>
+                      </button>
+                      {{if .NonDefaultBase}}<span class="uvy-badge" title="Target branch">→ {{.BaseRef}}</span>{{end}}
+                    </span>
+                  </td>
                   <td class="cell-checks"><span class="{{checkStatusClass .CheckState}}">{{.CheckSummary}}</span></td>
                   <td class="cell-review"><span class="{{reviewBadgeClass .ReviewState}}">{{.ReviewLabel}}</span></td>
-                  <td class="cell-updated uvy-mono">{{if .UpdatedAtISO}}<time data-clock="ago" datetime="{{.UpdatedAtISO}}">{{.UpdatedAtRelative}}</time>{{else}}—{{end}}</td>
+                  <td class="cell-updated uvy-mono">{{if .UpdatedAtISO}}<time data-clock="ago" datetime="{{.UpdatedAtISO}}">{{.UpdatedAtDate}}</time>{{else}}—{{end}}</td>
                 </tr>
                 {{end}}
               </tbody>
@@ -460,12 +491,18 @@
                 {{if .Draft}}<span class="uvy-badge">Draft</span>{{end}}
               </td>
               <td class="cell-branch uvy-mono">
-                <span class="branch-name" title="{{.HeadRef}}">{{.HeadRef}}</span>
-                {{if .NonDefaultBase}}<span class="uvy-badge" title="Target branch">→ {{.BaseRef}}</span>{{end}}
+                <span class="branch-cell">
+                  <code class="branch-name" title="{{.HeadRef}}">{{.HeadRef}}</code>
+                  <button type="button" class="uvy-copy branch-copy-btn" data-copy-text="{{.HeadRef}}" data-copy-status="copy-live" aria-label="Copy source branch {{.HeadRef}}" title="Copy branch name">
+                    <svg class="icon icon-small" data-copy aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-copy"></use></svg>
+                    <svg class="icon icon-small" data-copied aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-check"></use></svg>
+                  </button>
+                  {{if .NonDefaultBase}}<span class="uvy-badge" title="Target branch">→ {{.BaseRef}}</span>{{end}}
+                </span>
               </td>
               <td class="cell-checks"><span class="{{checkStatusClass .CheckState}}">{{.CheckSummary}}</span></td>
               <td class="cell-review"><span class="{{reviewBadgeClass .ReviewState}}">{{.ReviewLabel}}</span></td>
-              <td class="cell-updated uvy-mono">{{if .UpdatedAtISO}}<time data-clock="ago" datetime="{{.UpdatedAtISO}}">{{.UpdatedAtRelative}}</time>{{else}}—{{end}}</td>
+              <td class="cell-updated uvy-mono">{{if .UpdatedAtISO}}<time data-clock="ago" datetime="{{.UpdatedAtISO}}">{{.UpdatedAtDate}}</time>{{else}}—{{end}}</td>
             </tr>
             {{end}}
           </tbody>

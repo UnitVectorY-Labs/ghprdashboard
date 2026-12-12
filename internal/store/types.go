@@ -38,6 +38,7 @@ type PullRequest struct {
 	BaseRef          string
 	DefaultBranch    string
 	Labels           []string
+	Assignees        []string
 	MergeableState   string
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
@@ -86,6 +87,7 @@ type BackfillPR struct {
 	BaseRef        string
 	DefaultBranch  string
 	Labels         []string
+	Assignees      []string
 	MergeableState string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time

@@ -54,6 +54,15 @@
   color: var(--uvy-accent);
 }
 
+.uvy-stats > div.stat-danger {
+  border-top: var(--uvy-stroke) solid var(--uvy-danger);
+  background: var(--uvy-danger-bg);
+}
+
+.uvy-stats > div.stat-danger dd {
+  color: var(--uvy-danger);
+}
+
 /* Primary view tabs */
 
 .dashboard-tabs {
@@ -410,19 +419,67 @@
   gap: var(--uvy-space-1);
 }
 
+.coauthor-badge {
+  border-color: color-mix(in srgb, var(--uvy-info) 35%, var(--uvy-border));
+  background: var(--uvy-info-bg);
+  color: var(--uvy-info);
+}
+
 .cell-branch {
   max-width: 22rem;
   font-size: var(--uvy-text-xs);
   color: var(--uvy-text-muted);
 }
 
+.branch-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--uvy-space-1);
+  max-width: 100%;
+  min-width: 0;
+}
+
 .branch-name {
   display: inline-block;
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  vertical-align: bottom;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: var(--uvy-font-mono);
+  font-size: inherit;
+}
+
+.branch-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--uvy-radius-control);
+  background: transparent;
+  color: var(--uvy-text-muted);
+  cursor: pointer;
+  transition: border-color var(--uvy-duration) var(--uvy-ease),
+    background-color var(--uvy-duration) var(--uvy-ease),
+    color var(--uvy-duration) var(--uvy-ease);
+}
+
+.branch-copy-btn:hover {
+  border-color: var(--uvy-border);
+  background: var(--uvy-hover);
+  color: var(--uvy-text);
+}
+
+.branch-copy-btn.is-copied {
+  color: var(--uvy-ok);
 }
 
 .cell-checks,

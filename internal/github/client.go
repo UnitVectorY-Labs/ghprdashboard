@@ -424,6 +424,9 @@ type apiPullRequest struct {
 	Labels []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
+	Assignees []struct {
+		Login string `json:"login"`
+	} `json:"assignees"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -605,6 +608,21 @@ func (c *Client) fetchRepoOpenPRs(ctx context.Context, repo apiRepo) ([]store.Ba
 			}
 		}
 
+		assignees := make([]string, 0, len(pr.Assignees))
+		seenAssignees := make(map[string]struct{}, len(pr.Assignees))
+		for _, a := range pr.Assignees {
+			login := strings.TrimSpace(a.Login)
+			if login == "" {
+				continue
+			}
+			key := strings.ToLower(login)
+			if _, exists := seenAssignees[key]; exists {
+				continue
+			}
+			seenAssignees[key] = struct{}{}
+			assignees = append(assignees, login)
+		}
+
 		var checks []store.BackfillCheck
 		if pr.Head.SHA != "" {
 			checkRuns, err := c.fetchCheckRuns(ctx, owner, name, pr.Head.SHA, pr.UpdatedAt)
@@ -639,6 +657,7 @@ func (c *Client) fetchRepoOpenPRs(ctx context.Context, repo apiRepo) ([]store.Ba
 			BaseRef:        pr.Base.Ref,
 			DefaultBranch:  repo.DefaultBranch,
 			Labels:         labels,
+			Assignees:      assignees,
 			MergeableState: strings.ToLower(strings.TrimSpace(pr.MergeableState)),
 			CreatedAt:      pr.CreatedAt,
 			UpdatedAt:      pr.UpdatedAt,
