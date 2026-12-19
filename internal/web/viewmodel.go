@@ -67,8 +67,6 @@ type DependabotGroup struct {
 	FailingCount            int
 	PendingCount            int
 	CommonHeadRef           string
-	MergeCommand            string
-	RebaseCommand           string
 	LatestUpdatedAt         time.Time
 	LatestUpdatedAtISO      string
 	LatestUpdatedAtRelative string
@@ -85,8 +83,6 @@ type BranchGroup struct {
 	PassingCount            int
 	FailingCount            int
 	PendingCount            int
-	MergeCommand            string
-	RebaseCommand           string
 	LatestUpdatedAt         time.Time
 	LatestUpdatedAtISO      string
 	LatestUpdatedAtRelative string
@@ -145,8 +141,7 @@ func BuildViewModel(snap *store.Snapshot, cfg *config.Config, version string) Vi
 	}
 
 	type depAcc struct {
-		group   DependabotGroup
-		authors map[string]struct{}
+		group DependabotGroup
 	}
 	type branchAcc struct {
 		group   BranchGroup
@@ -213,15 +208,11 @@ func BuildViewModel(snap *store.Snapshot, cfg *config.Config, version string) Vi
 						Package:       info.Package,
 						ToVersion:     info.ToVersion,
 					},
-					authors: make(map[string]struct{}),
 				}
 				depGroups[info.BumpKey] = acc
 			}
 			acc.group.PRCount++
 			acc.group.PRs = append(acc.group.PRs, item)
-			if pr.AuthorLogin != "" {
-				acc.authors[pr.AuthorLogin] = struct{}{}
-			}
 			countCheckState(pr.CheckState, &acc.group.PassingCount, &acc.group.FailingCount, &acc.group.PendingCount)
 			if pr.UpdatedAt.After(acc.group.LatestUpdatedAt) {
 				acc.group.LatestUpdatedAt = pr.UpdatedAt.UTC()
@@ -267,10 +258,6 @@ func BuildViewModel(snap *store.Snapshot, cfg *config.Config, version string) Vi
 		g := acc.group
 		slices.SortFunc(g.PRs, comparePRsByRepo)
 		g.CommonHeadRef = commonDependabotHeadRef(g.PRs)
-		groupOrg := resolveCommandOrg(org, g.PRs)
-		author := resolveDependabotAuthor(acc.authors)
-		g.MergeCommand = buildDependabotCommand("merge", groupOrg, author, g.CommonHeadRef)
-		g.RebaseCommand = buildDependabotCommand("rebase", groupOrg, author, g.CommonHeadRef)
 		if !g.LatestUpdatedAt.IsZero() {
 			g.LatestUpdatedAtISO = g.LatestUpdatedAt.Format(time.RFC3339Nano)
 			g.LatestUpdatedAtRelative = formatRelativeTime(now, g.LatestUpdatedAt)
@@ -324,9 +311,6 @@ func BuildViewModel(snap *store.Snapshot, cfg *config.Config, version string) Vi
 			return strings.Compare(strings.ToLower(a), strings.ToLower(b))
 		})
 		g.AuthorsCSV = strings.Join(g.Authors, ",")
-		groupOrg := resolveCommandOrg(org, g.PRs)
-		g.MergeCommand = buildBranchCommand("merge", groupOrg, g.HeadRef)
-		g.RebaseCommand = buildBranchCommand("rebase", groupOrg, g.HeadRef)
 		if !g.LatestUpdatedAt.IsZero() {
 			g.LatestUpdatedAtISO = g.LatestUpdatedAt.Format(time.RFC3339Nano)
 			g.LatestUpdatedAtRelative = formatRelativeTime(now, g.LatestUpdatedAt)
@@ -587,79 +571,6 @@ func longestCommonPrefix(a, b string) string {
 		i++
 	}
 	return a[:i]
-}
-
-func resolveCommandOrg(configuredOrg string, prs []PRItem) string {
-	if configuredOrg != "" {
-		return configuredOrg
-	}
-	if len(prs) > 0 {
-		if owner, _, ok := strings.Cut(prs[0].Repository, "/"); ok && owner != "" {
-			return owner
-		}
-	}
-	return ""
-}
-
-func resolveDependabotAuthor(authors map[string]struct{}) string {
-	if len(authors) == 1 {
-		for login := range authors {
-			return login
-		}
-	}
-	return "dependabot[bot]"
-}
-
-func buildDependabotCommand(action, org, author, headRef string) string {
-	var parts []string
-	parts = append(parts, "ghprmerge", action)
-	if org != "" {
-		parts = append(parts, "--org", shellArg(org))
-	}
-	if author != "" {
-		parts = append(parts, "--author", shellArg(author))
-	}
-	if headRef != "" {
-		parts = append(parts, "--source-branch", shellArg(headRef))
-	}
-	if action == "merge" {
-		parts = append(parts, "--confirm")
-	}
-	return strings.Join(parts, " ")
-}
-
-func buildBranchCommand(action, org, headRef string) string {
-	var parts []string
-	parts = append(parts, "ghprmerge", action)
-	if org != "" {
-		parts = append(parts, "--org", shellArg(org))
-	}
-	if headRef != "" {
-		parts = append(parts, "--source-branch", shellArg(headRef))
-	}
-	if action == "merge" {
-		parts = append(parts, "--confirm")
-	}
-	return strings.Join(parts, " ")
-}
-
-func shellArg(s string) string {
-	if s == "" {
-		return "''"
-	}
-	safe := true
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-			c == '/' || c == '.' || c == '-' || c == '_' || c == '@' || c == ':') {
-			safe = false
-			break
-		}
-	}
-	if safe {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func buildDependabotGroupSearchText(g DependabotGroup) string {

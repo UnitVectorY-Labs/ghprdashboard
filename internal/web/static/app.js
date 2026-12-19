@@ -177,6 +177,10 @@
     if (emptyEl) {
       emptyEl.hidden = visibleGroups > 0;
     }
+    const copyBtn = root.querySelector('[data-copy-visible="dependabot"]');
+    if (copyBtn) {
+      copyBtn.disabled = visibleGroups === 0;
+    }
   }
 
   function filterTrusted(root = document) {
@@ -215,6 +219,10 @@
     if (emptyEl) {
       emptyEl.hidden = visibleGroups > 0;
     }
+    const copyBtn = root.querySelector('[data-copy-visible="trusted"]');
+    if (copyBtn) {
+      copyBtn.disabled = visibleGroups === 0;
+    }
   }
 
   function filterThirdParty(root = document) {
@@ -245,6 +253,261 @@
     if (emptyEl) {
       emptyEl.hidden = visibleRows > 0;
     }
+    const copyBtn = root.querySelector('[data-copy-visible="third-party"]');
+    if (copyBtn) {
+      copyBtn.disabled = visibleRows === 0;
+    }
+  }
+
+  function formatPRLine(row, opts) {
+    const repo = row.dataset.repo || "";
+    const num = row.dataset.prNumber || "";
+    const ref = repo && num ? `${repo}#${num}` : repo || (num ? `#${num}` : "");
+    const parts = [ref];
+
+    if (opts.includeAuthor && row.dataset.authorDisplay) {
+      let author = `@${row.dataset.authorDisplay}`;
+      if (row.dataset.coauthor) {
+        author += ` (${row.dataset.coauthor})`;
+      } else if (row.dataset.isBot === "true") {
+        author += " (bot)";
+      }
+      parts.push(author);
+    }
+
+    const headRef = row.dataset.headRef || "";
+    if (headRef && (opts.includeBranch || headRef !== opts.groupBranch)) {
+      parts.push(`branch: ${headRef}`);
+    }
+
+    if (row.dataset.nonDefaultBase === "true" && row.dataset.baseRef) {
+      parts.push(`base: ${row.dataset.baseRef}`);
+    }
+
+    const checkSummary = row.dataset.checkSummary || row.dataset.checkState || "";
+    if (checkSummary) {
+      parts.push(`checks: ${checkSummary}`);
+    }
+
+    const reviewLabel = row.dataset.reviewLabel || "";
+    if (reviewLabel && reviewLabel !== "No reviews") {
+      parts.push(`review: ${reviewLabel}`);
+    }
+
+    if (row.dataset.draft === "true") {
+      parts.push("draft");
+    }
+
+    if (row.dataset.prTitle) {
+      parts.push(row.dataset.prTitle);
+    }
+
+    if (row.dataset.prUrl) {
+      parts.push(row.dataset.prUrl);
+    }
+
+    return `- ${parts.filter(Boolean).join(" | ")}`;
+  }
+
+  function activeFilterSummary(panel) {
+    const f = state.filters[panel];
+    if (!f) return "";
+    const parts = [];
+    if (panel === "dependabot" && f.provider) {
+      const pill = [
+        ...document.querySelectorAll('[data-filter-bar="provider"] [data-filter-value]'),
+      ].find((btn) => btn.dataset.filterValue === f.provider);
+      let label = f.provider;
+      if (pill) {
+        const clone = pill.cloneNode(true);
+        clone.querySelectorAll(".pill-count").forEach((el) => el.remove());
+        const text = clone.textContent.trim();
+        if (text) label = text;
+      }
+      parts.push(`ecosystem=${label}`);
+    }
+    if (panel === "trusted" && f.author) {
+      parts.push(`author=@${f.author}`);
+    }
+    if (f.status) {
+      parts.push(`status=${f.status}`);
+    }
+    if (f.query && f.query.trim()) {
+      parts.push(`query="${f.query.trim()}"`);
+    }
+    return parts.join(", ");
+  }
+
+  function formatVisiblePRsText(panel) {
+    const dashboard = document.getElementById("dashboard");
+    const org = (dashboard && dashboard.dataset.org) || "";
+    const orgSuffix = org ? ` (${org})` : "";
+    const filterLine = activeFilterSummary(panel);
+
+    if (panel === "dependabot") {
+      const list = document.querySelector('[data-group-list="dependabot"]');
+      if (!list) return "";
+      const groups = [];
+      let totalPRs = 0;
+
+      list.querySelectorAll("details[data-group-key]").forEach((group) => {
+        if (group.hidden) return;
+        const rows = [...group.querySelectorAll("tr[data-pr-row]")].filter(
+          (row) => !row.hidden,
+        );
+        if (rows.length === 0) return;
+        totalPRs += rows.length;
+        groups.push({ group, rows });
+      });
+
+      if (groups.length === 0) return "";
+
+      const lines = [`# Dependabot Pull Requests${orgSuffix}`];
+      if (filterLine) lines.push(`Filters: ${filterLine}`);
+      lines.push(
+        `Showing ${groups.length} ${groups.length === 1 ? "group" : "groups"} (${totalPRs} ${totalPRs === 1 ? "PR" : "PRs"})`,
+      );
+
+      groups.forEach(({ group, rows }) => {
+        const providerLabel = group.dataset.providerLabel || "";
+        const title = group.dataset.groupTitle || "";
+        const branch = group.dataset.branch || "";
+        const heading = providerLabel ? `[${providerLabel}] ${title}` : title;
+        lines.push("");
+        lines.push(
+          `## ${heading} (${rows.length} ${rows.length === 1 ? "PR" : "PRs"})`,
+        );
+        if (branch) {
+          lines.push(`Branch: ${branch}`);
+        }
+        rows.forEach((row) => {
+          lines.push(
+            formatPRLine(row, {
+              includeAuthor: false,
+              includeBranch: false,
+              groupBranch: branch,
+            }),
+          );
+        });
+      });
+
+      return lines.join("\n");
+    }
+
+    if (panel === "trusted") {
+      const list = document.querySelector('[data-group-list="trusted"]');
+      if (!list) return "";
+      const groups = [];
+      let totalPRs = 0;
+
+      list.querySelectorAll("details[data-group-key]").forEach((group) => {
+        if (group.hidden) return;
+        const rows = [...group.querySelectorAll("tr[data-pr-row]")].filter(
+          (row) => !row.hidden,
+        );
+        if (rows.length === 0) return;
+        totalPRs += rows.length;
+        groups.push({ group, rows });
+      });
+
+      if (groups.length === 0) return "";
+
+      const lines = [`# Trusted Contributor Pull Requests${orgSuffix}`];
+      if (filterLine) lines.push(`Filters: ${filterLine}`);
+      lines.push(
+        `Showing ${groups.length} ${groups.length === 1 ? "branch" : "branches"} (${totalPRs} ${totalPRs === 1 ? "PR" : "PRs"})`,
+      );
+
+      groups.forEach(({ group, rows }) => {
+        const branch = group.dataset.branch || "";
+        const authors = [
+          ...new Set(
+            rows.map((row) => row.dataset.authorDisplay).filter(Boolean),
+          ),
+        ];
+        lines.push("");
+        lines.push(
+          `## ${branch} (${rows.length} ${rows.length === 1 ? "PR" : "PRs"})`,
+        );
+        if (branch) {
+          lines.push(`Branch: ${branch}`);
+        }
+        if (authors.length > 0) {
+          lines.push(`Authors: ${authors.map((a) => `@${a}`).join(", ")}`);
+        }
+        rows.forEach((row) => {
+          lines.push(
+            formatPRLine(row, {
+              includeAuthor: true,
+              includeBranch: false,
+              groupBranch: branch,
+            }),
+          );
+        });
+      });
+
+      return lines.join("\n");
+    }
+
+    if (panel === "third-party") {
+      const tbody = document.querySelector('[data-pr-table="third-party"]');
+      if (!tbody) return "";
+      const rows = [...tbody.querySelectorAll("tr[data-pr-row]")].filter(
+        (row) => !row.hidden,
+      );
+      if (rows.length === 0) return "";
+
+      const lines = [`# 3rd Party Pull Requests${orgSuffix}`];
+      if (filterLine) lines.push(`Filters: ${filterLine}`);
+      lines.push(`Showing ${rows.length} ${rows.length === 1 ? "PR" : "PRs"}`);
+      lines.push("");
+      rows.forEach((row) => {
+        lines.push(
+          formatPRLine(row, {
+            includeAuthor: true,
+            includeBranch: true,
+            groupBranch: "",
+          }),
+        );
+      });
+
+      return lines.join("\n");
+    }
+
+    return "";
+  }
+
+  async function copyVisiblePRs(button) {
+    if (!button || button.disabled) return;
+    const panel = button.dataset.copyVisible;
+    const text = formatVisiblePRsText(panel);
+    if (!text) return;
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const area = document.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "");
+        area.className = "sr-only";
+        document.body.append(area);
+        area.select();
+        document.execCommand("copy");
+        area.remove();
+      }
+    } catch (_) {}
+
+    button.classList.add("is-copied");
+    const liveId = button.dataset.copyStatus;
+    if (liveId) {
+      const live = document.getElementById(liveId);
+      if (live) live.textContent = "Copied visible pull requests to clipboard.";
+    }
+    clearTimeout(button._copyTimer);
+    button._copyTimer = setTimeout(() => {
+      button.classList.remove("is-copied");
+    }, 1800);
   }
 
   function applyAllFilters(root = document) {
@@ -384,6 +647,12 @@
           }
         });
       }
+      return;
+    }
+
+    const copyVisibleBtn = event.target.closest("[data-copy-visible]");
+    if (copyVisibleBtn) {
+      copyVisiblePRs(copyVisibleBtn);
       return;
     }
 
