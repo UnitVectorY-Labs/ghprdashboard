@@ -139,7 +139,7 @@
 </body>
 </html>{{end}}
 
-{{define "dashboard"}}<div id="dashboard">
+{{define "dashboard"}}<div id="dashboard" data-org="{{.Organization}}">
   <dl class="uvy-stats" aria-label="Pull request summary">
     <div>
       <dt>Open PRs</dt>
@@ -203,6 +203,11 @@
       <div class="toolbar-actions">
         <button type="button" class="uvy-button uvy-button--small uvy-button--quiet" data-expand-all="dependabot">Expand all</button>
         <button type="button" class="uvy-button uvy-button--small uvy-button--quiet" data-collapse-all="dependabot">Collapse all</button>
+        <button type="button" class="uvy-button uvy-button--small uvy-copy" data-copy-visible="dependabot" data-copy-status="copy-live" title="Copy visible pull requests as plain text"{{if eq .DependabotGroupCount 0}} disabled{{end}}>
+          <svg class="icon icon-small" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-copy"></use></svg>
+          <span data-copy>Copy</span>
+          <span data-copied>Copied</span>
+        </button>
         <span class="uvy-count" data-visible-count="dependabot">{{.DependabotGroupCount}} {{if eq .DependabotGroupCount 1}}group{{else}}groups{{end}}</span>
       </div>
     </div>
@@ -210,7 +215,7 @@
     {{if .DependabotGroups}}
     <div class="group-list" data-group-list="dependabot">
       {{range .DependabotGroups}}
-      <details class="group-card uvy-panel" data-group-key="dep:{{.Key}}" data-provider="{{.ProviderKey}}" data-has-passing="{{if gt .PassingCount 0}}true{{else}}false{{end}}" data-has-failing="{{if gt .FailingCount 0}}true{{else}}false{{end}}" data-has-pending="{{if gt .PendingCount 0}}true{{else}}false{{end}}" data-search-text="{{.SearchText}}">
+      <details class="group-card uvy-panel" data-group-key="dep:{{.Key}}" data-provider="{{.ProviderKey}}" data-provider-label="{{.ProviderLabel}}" data-group-title="{{.BumpTitle}}" data-branch="{{.CommonHeadRef}}" data-has-passing="{{if gt .PassingCount 0}}true{{else}}false{{end}}" data-has-failing="{{if gt .FailingCount 0}}true{{else}}false{{end}}" data-has-pending="{{if gt .PendingCount 0}}true{{else}}false{{end}}" data-search-text="{{.SearchText}}">
         <summary class="group-summary">
           <div class="group-summary-main">
             <svg class="icon icon-small icon-muted group-chevron" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-chevron-down"></use></svg>
@@ -230,27 +235,20 @@
                 <span data-copy>Copy branch</span>
                 <span data-copied>Copied</span>
               </button>{{end}}
-              <button type="button" class="uvy-button uvy-button--small uvy-copy" data-copy-text="{{.MergeCommand}}" data-copy-status="copy-live" title="{{.MergeCommand}}">
-                <svg class="icon icon-small" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-copy"></use></svg>
-                <span data-copy>Merge cmd</span>
-                <span data-copied>Copied</span>
-              </button>
-              <button type="button" class="uvy-button uvy-button--small uvy-button--quiet uvy-copy" data-copy-text="{{.RebaseCommand}}" data-copy-status="copy-live" title="{{.RebaseCommand}}">
-                <svg class="icon icon-small" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-copy"></use></svg>
-                <span data-copy>Rebase</span>
-                <span data-copied>Copied</span>
-              </button>
             </div>
           </div>
         </summary>
         <div class="group-body">
+          {{if .CommonHeadRef}}<div class="group-branch-bar uvy-mono">
+            <svg class="icon icon-small icon-muted" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-git-branch"></use></svg>
+            <code class="branch-name" title="{{.CommonHeadRef}}">{{.CommonHeadRef}}</code>
+          </div>{{end}}
           <div class="table-wrap">
             <table class="record-table uvy-table--compact uvy-table--interactive">
               <thead>
                 <tr>
                   <th scope="col">Repository</th>
                   <th scope="col">Pull request</th>
-                  <th scope="col">Branch</th>
                   <th scope="col">Checks</th>
                   <th scope="col">Review</th>
                   <th scope="col">Updated</th>
@@ -258,7 +256,7 @@
               </thead>
               <tbody>
                 {{range .PRs}}
-                <tr data-pr-row data-check-state="{{.CheckState}}" data-search-text="{{.SearchText}}">
+                <tr data-pr-row data-repo="{{.Repository}}" data-pr-number="{{.PRNumber}}" data-pr-title="{{.Title}}" data-pr-url="{{safeURL .HTMLURL}}" data-head-ref="{{.HeadRef}}" data-base-ref="{{.BaseRef}}" data-non-default-base="{{if .NonDefaultBase}}true{{else}}false{{end}}" data-draft="{{if .Draft}}true{{else}}false{{end}}" data-check-state="{{.CheckState}}" data-check-summary="{{.CheckSummary}}" data-review-label="{{.ReviewLabel}}" data-search-text="{{.SearchText}}">
                   <td class="cell-repo uvy-mono">
                     <span class="repo-name" title="{{.Repository}}">
                       {{if .IsPrivate}}<svg class="icon icon-small icon-muted" aria-label="Private repository" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-lock"></use></svg>{{end}}
@@ -268,16 +266,7 @@
                   <td class="cell-pr">
                     {{if safeURL .HTMLURL}}<a class="pr-link" href="{{safeURL .HTMLURL}}" target="_blank" rel="noopener noreferrer"><span class="pr-number uvy-mono">#{{.PRNumber}}</span><span class="pr-title">{{.Title}}</span><svg class="icon icon-small icon-muted external-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-external-link"></use></svg></a>{{else}}<span class="pr-link"><span class="pr-number uvy-mono">#{{.PRNumber}}</span><span class="pr-title">{{.Title}}</span></span>{{end}}
                     {{if .Draft}}<span class="uvy-badge">Draft</span>{{end}}
-                  </td>
-                  <td class="cell-branch uvy-mono">
-                    <span class="branch-cell">
-                      <code class="branch-name" title="{{.HeadRef}}">{{.HeadRef}}</code>
-                      <button type="button" class="uvy-copy branch-copy-btn" data-copy-text="{{.HeadRef}}" data-copy-status="copy-live" aria-label="Copy source branch {{.HeadRef}}" title="Copy branch name">
-                        <svg class="icon icon-small" data-copy aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-copy"></use></svg>
-                        <svg class="icon icon-small" data-copied aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-check"></use></svg>
-                      </button>
-                      {{if .NonDefaultBase}}<span class="uvy-badge" title="Target branch">→ {{.BaseRef}}</span>{{end}}
-                    </span>
+                    {{if .NonDefaultBase}}<span class="uvy-badge" title="Target branch">→ {{.BaseRef}}</span>{{end}}
                   </td>
                   <td class="cell-checks"><span class="{{checkStatusClass .CheckState}}">{{.CheckSummary}}</span></td>
                   <td class="cell-review"><span class="{{reviewBadgeClass .ReviewState}}">{{.ReviewLabel}}</span></td>
@@ -329,6 +318,11 @@
       <div class="toolbar-actions">
         <button type="button" class="uvy-button uvy-button--small uvy-button--quiet" data-expand-all="trusted">Expand all</button>
         <button type="button" class="uvy-button uvy-button--small uvy-button--quiet" data-collapse-all="trusted">Collapse all</button>
+        <button type="button" class="uvy-button uvy-button--small uvy-copy" data-copy-visible="trusted" data-copy-status="copy-live" title="Copy visible pull requests as plain text"{{if eq .TrustedGroupCount 0}} disabled{{end}}>
+          <svg class="icon icon-small" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-copy"></use></svg>
+          <span data-copy>Copy</span>
+          <span data-copied>Copied</span>
+        </button>
         <span class="uvy-count" data-visible-count="trusted">{{.TrustedGroupCount}} {{if eq .TrustedGroupCount 1}}branch{{else}}branches{{end}}</span>
       </div>
     </div>
@@ -336,7 +330,7 @@
     {{if .TrustedGroups}}
     <div class="group-list" data-group-list="trusted">
       {{range .TrustedGroups}}
-      <details class="group-card uvy-panel" data-group-key="trusted:{{.HeadRef}}" data-authors="{{lower .AuthorsCSV}}" data-has-passing="{{if gt .PassingCount 0}}true{{else}}false{{end}}" data-has-failing="{{if gt .FailingCount 0}}true{{else}}false{{end}}" data-has-pending="{{if gt .PendingCount 0}}true{{else}}false{{end}}" data-search-text="{{.SearchText}}">
+      <details class="group-card uvy-panel" data-group-key="trusted:{{.HeadRef}}" data-branch="{{.HeadRef}}" data-authors="{{lower .AuthorsCSV}}" data-authors-display="{{.AuthorsCSV}}" data-has-passing="{{if gt .PassingCount 0}}true{{else}}false{{end}}" data-has-failing="{{if gt .FailingCount 0}}true{{else}}false{{end}}" data-has-pending="{{if gt .PendingCount 0}}true{{else}}false{{end}}" data-search-text="{{.SearchText}}">
         <summary class="group-summary">
           <div class="group-summary-main">
             <svg class="icon icon-small icon-muted group-chevron" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-chevron-down"></use></svg>
@@ -357,16 +351,6 @@
                 <span data-copy>Copy branch</span>
                 <span data-copied>Copied</span>
               </button>
-              <button type="button" class="uvy-button uvy-button--small uvy-copy" data-copy-text="{{.MergeCommand}}" data-copy-status="copy-live" title="{{.MergeCommand}}">
-                <svg class="icon icon-small" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-copy"></use></svg>
-                <span data-copy>Merge cmd</span>
-                <span data-copied>Copied</span>
-              </button>
-              <button type="button" class="uvy-button uvy-button--small uvy-button--quiet uvy-copy" data-copy-text="{{.RebaseCommand}}" data-copy-status="copy-live" title="{{.RebaseCommand}}">
-                <svg class="icon icon-small" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-copy"></use></svg>
-                <span data-copy>Rebase</span>
-                <span data-copied>Copied</span>
-              </button>
             </div>
           </div>
         </summary>
@@ -378,7 +362,6 @@
                   <th scope="col">Repository</th>
                   <th scope="col">Pull request</th>
                   <th scope="col">Author</th>
-                  <th scope="col">Branch</th>
                   <th scope="col">Checks</th>
                   <th scope="col">Review</th>
                   <th scope="col">Updated</th>
@@ -386,7 +369,7 @@
               </thead>
               <tbody>
                 {{range .PRs}}
-                <tr data-pr-row data-author="{{lower .AuthorLogin}}" data-check-state="{{.CheckState}}" data-search-text="{{.SearchText}}">
+                <tr data-pr-row data-repo="{{.Repository}}" data-pr-number="{{.PRNumber}}" data-pr-title="{{.Title}}" data-pr-url="{{safeURL .HTMLURL}}" data-author="{{lower .AuthorLogin}}" data-author-display="{{.AuthorLogin}}" data-coauthor="{{if .CoAuthored}}{{.CoAuthorBot}}{{end}}" data-head-ref="{{.HeadRef}}" data-base-ref="{{.BaseRef}}" data-non-default-base="{{if .NonDefaultBase}}true{{else}}false{{end}}" data-draft="{{if .Draft}}true{{else}}false{{end}}" data-check-state="{{.CheckState}}" data-check-summary="{{.CheckSummary}}" data-review-label="{{.ReviewLabel}}" data-search-text="{{.SearchText}}">
                   <td class="cell-repo uvy-mono">
                     <span class="repo-name" title="{{.Repository}}">
                       {{if .IsPrivate}}<svg class="icon icon-small icon-muted" aria-label="Private repository" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-lock"></use></svg>{{end}}
@@ -396,21 +379,12 @@
                   <td class="cell-pr">
                     {{if safeURL .HTMLURL}}<a class="pr-link" href="{{safeURL .HTMLURL}}" target="_blank" rel="noopener noreferrer"><span class="pr-number uvy-mono">#{{.PRNumber}}</span><span class="pr-title">{{.Title}}</span><svg class="icon icon-small icon-muted external-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-external-link"></use></svg></a>{{else}}<span class="pr-link"><span class="pr-number uvy-mono">#{{.PRNumber}}</span><span class="pr-title">{{.Title}}</span></span>{{end}}
                     {{if .Draft}}<span class="uvy-badge">Draft</span>{{end}}
+                    {{if .NonDefaultBase}}<span class="uvy-badge" title="Target branch">→ {{.BaseRef}}</span>{{end}}
                   </td>
                   <td class="cell-author uvy-mono">
                     <span class="author-cell">
                       <span>@{{.AuthorLogin}}</span>
                       {{if .CoAuthored}}<span class="uvy-badge coauthor-badge" title="Co-authored by {{.CoAuthorBot}}">{{.CoAuthorBot}}</span>{{end}}
-                    </span>
-                  </td>
-                  <td class="cell-branch uvy-mono">
-                    <span class="branch-cell">
-                      <code class="branch-name" title="{{.HeadRef}}">{{.HeadRef}}</code>
-                      <button type="button" class="uvy-copy branch-copy-btn" data-copy-text="{{.HeadRef}}" data-copy-status="copy-live" aria-label="Copy source branch {{.HeadRef}}" title="Copy branch name">
-                        <svg class="icon icon-small" data-copy aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-copy"></use></svg>
-                        <svg class="icon icon-small" data-copied aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-check"></use></svg>
-                      </button>
-                      {{if .NonDefaultBase}}<span class="uvy-badge" title="Target branch">→ {{.BaseRef}}</span>{{end}}
                     </span>
                   </td>
                   <td class="cell-checks"><span class="{{checkStatusClass .CheckState}}">{{.CheckSummary}}</span></td>
@@ -452,6 +426,11 @@
         <button type="button" class="status-pill" data-status-value="pending" aria-pressed="false">Pending</button>
       </div>
       <div class="toolbar-actions">
+        <button type="button" class="uvy-button uvy-button--small uvy-copy" data-copy-visible="third-party" data-copy-status="copy-live" title="Copy visible pull requests as plain text"{{if eq .ThirdPartyCount 0}} disabled{{end}}>
+          <svg class="icon icon-small" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#tabler-copy"></use></svg>
+          <span data-copy>Copy</span>
+          <span data-copied>Copied</span>
+        </button>
         <span class="uvy-count" data-visible-count="third-party">{{.ThirdPartyCount}} {{if eq .ThirdPartyCount 1}}PR{{else}}PRs{{end}}</span>
       </div>
     </div>
@@ -473,7 +452,7 @@
           </thead>
           <tbody data-pr-table="third-party">
             {{range .ThirdPartyPRs}}
-            <tr data-pr-row data-check-state="{{.CheckState}}" data-search-text="{{.SearchText}}">
+            <tr data-pr-row data-repo="{{.Repository}}" data-pr-number="{{.PRNumber}}" data-pr-title="{{.Title}}" data-pr-url="{{safeURL .HTMLURL}}" data-author-display="{{.AuthorLogin}}" data-is-bot="{{if .IsBot}}true{{else}}false{{end}}" data-head-ref="{{.HeadRef}}" data-base-ref="{{.BaseRef}}" data-non-default-base="{{if .NonDefaultBase}}true{{else}}false{{end}}" data-draft="{{if .Draft}}true{{else}}false{{end}}" data-check-state="{{.CheckState}}" data-check-summary="{{.CheckSummary}}" data-review-label="{{.ReviewLabel}}" data-search-text="{{.SearchText}}">
               <td class="cell-author uvy-mono">
                 <span class="author-cell">
                   <span>@{{.AuthorLogin}}</span>

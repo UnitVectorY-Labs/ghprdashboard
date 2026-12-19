@@ -215,10 +215,6 @@ func TestBuildViewModelGroupingAndClassification(t *testing.T) {
 	if ghGroup.CommonHeadRef != "dependabot/github_actions/actions/checkout-4.2.0" {
 		t.Fatalf("CommonHeadRef = %q", ghGroup.CommonHeadRef)
 	}
-	wantMerge := "ghprmerge merge --org example-org --author 'dependabot[bot]' --source-branch dependabot/github_actions/actions/checkout-4.2.0 --confirm"
-	if ghGroup.MergeCommand != wantMerge {
-		t.Fatalf("MergeCommand = %q, want %q", ghGroup.MergeCommand, wantMerge)
-	}
 	if ghGroup.PRs[0].Repository != "example-org/repo-a" || ghGroup.PRs[1].Repository != "example-org/repo-b" {
 		t.Fatalf("Dependabot group PRs not sorted by repo: %+v", ghGroup.PRs)
 	}
@@ -235,14 +231,6 @@ func TestBuildViewModelGroupingAndClassification(t *testing.T) {
 	}
 	if len(tg.Authors) != 2 || tg.Authors[0] != "alice" || tg.Authors[1] != "bob" {
 		t.Fatalf("unexpected trusted authors: %+v", tg.Authors)
-	}
-	wantTrustedMerge := "ghprmerge merge --org example-org --source-branch chore/ci-standardize --confirm"
-	if tg.MergeCommand != wantTrustedMerge {
-		t.Fatalf("Trusted MergeCommand = %q, want %q", tg.MergeCommand, wantTrustedMerge)
-	}
-	wantTrustedRebase := "ghprmerge rebase --org example-org --source-branch chore/ci-standardize"
-	if tg.RebaseCommand != wantTrustedRebase {
-		t.Fatalf("Trusted RebaseCommand = %q, want %q", tg.RebaseCommand, wantTrustedRebase)
 	}
 	if !tg.PRs[0].NonDefaultBase {
 		t.Fatalf("expected repo-a PR to have NonDefaultBase=true")
@@ -723,10 +711,19 @@ func TestCopilotCoAuthoredAndOperationalStats(t *testing.T) {
 		// Group header Copy branch buttons
 		`data-copy-text="dependabot/github_actions/actions/checkout-4.2.0"`,
 		`data-copy-text="copilot/add-caching"`,
-		// Row-level branch copy buttons across all 3 tabs
+		// Section-level Dependabot branch display
+		`class="group-branch-bar uvy-mono"`,
+		// Toolbar Copy visible PRs buttons across all 3 tabs
+		`data-copy-visible="dependabot"`,
+		`data-copy-visible="trusted"`,
+		`data-copy-visible="third-party"`,
+		// Structured PR row metadata for plain-text copy export
+		`data-repo="example-org/repo-beta"`,
+		`data-pr-number="103"`,
+		`data-head-ref="dependabot/github_actions/actions/checkout-4.2.0"`,
+		`data-check-summary="1 failing"`,
+		// Row-level branch copy button remains on ungrouped 3rd-party table
 		`class="uvy-copy branch-copy-btn"`,
-		`aria-label="Copy source branch dependabot/github_actions/actions/checkout-4.2.0"`,
-		`aria-label="Copy source branch copilot/add-caching"`,
 		`aria-label="Copy source branch docs/fix-readme"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -734,11 +731,16 @@ func TestCopilotCoAuthoredAndOperationalStats(t *testing.T) {
 		}
 	}
 
-	// Verify no inline styles or volatile data-generated attribute
+	// Verify removed merge/rebase commands, removed grouped branch columns, no inline styles, and no volatile attributes
 	for _, forbidden := range []string{
 		`data-generated=`,
 		`style="`,
 		`<script`,
+		`ghprmerge`,
+		`>Merge cmd<`,
+		`>Rebase<`,
+		`aria-label="Copy source branch dependabot/github_actions/actions/checkout-4.2.0"`,
+		`aria-label="Copy source branch copilot/add-caching"`,
 	} {
 		if strings.Contains(body, forbidden) {
 			t.Errorf("rendered dashboard contains forbidden %q", forbidden)

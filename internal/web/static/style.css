@@ -335,6 +335,17 @@
   background: var(--uvy-surface);
 }
 
+.group-branch-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--uvy-space-2);
+  padding: var(--uvy-space-2) var(--uvy-space-4);
+  border-bottom: 1px solid var(--uvy-border);
+  background: var(--uvy-sunken);
+  color: var(--uvy-text-muted);
+  font-size: var(--uvy-text-xs);
+}
+
 .group-body .table-wrap {
   margin: 0;
   border: 0;
